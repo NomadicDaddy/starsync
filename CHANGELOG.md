@@ -23,6 +23,11 @@ All notable changes to this project will be documented in this file. Format foll
   it prints, the same way the `starsync` command does. A token inside a target path, or in a
   provider error, used to appear in its usage messages, its final error line and its JSON
   report. This affects contributors to this repository only, not installed copies of StarSync.
+- The lint toolchain no longer installs minimatch 10.2.6, which is affected by a denial-of-service
+  advisory (GHSA-g3hv-75wg-m249). typescript-eslint moves to 8.73.0, the version Spernakit uses,
+  and every `@typescript-eslint` package now resolves to that one version, with minimatch 11.0.8.
+  `bun audit` reports no advisories. This affects contributors to this repository only, not
+  installed copies of StarSync.
 
 ## [2.5.14] - 2026-11-27
 
