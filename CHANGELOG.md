@@ -16,6 +16,16 @@ All notable changes to this project will be documented in this file. Format foll
   1.0.6). Secret formats, private keys and home-directory paths still refuse. This affects
   contributors to this repository only, not installed copies of StarSync.
 
+## [2.5.10] - 2026-11-26
+
+### Security
+
+- An archive whose `.starsync/config.json` isn't valid JSON is still reported as invalid, but the
+  report no longer quotes the file. The JSON parser's own message could repeat text from it, such
+  as a token pasted into the wrong place, in `verify`, `dates` and both verify output modes. The
+  finding now says the file isn't valid JSON and to restore it or fix its syntax. Finding codes,
+  exit codes and the checks on the config's format and owner are unchanged.
+
 ## [2.5.9] - 2026-11-26
 
 ### Security
