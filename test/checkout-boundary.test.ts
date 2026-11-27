@@ -175,6 +175,60 @@ describe('checkout boundary', () => {
 		expect(checkoutBoundaryProblem(archive, 'real')).toContain('common directory');
 	});
 
+	test('a checkout that borrows objects is blocked before Git checks it, and an ordinary one verifies', async () => {
+		const { archive, outside } = fixture();
+		// A history outside the archive, and a checkout inside it that only borrows that history.
+		writeFileSync(path.join(outside, 'notes.txt'), 'one\n');
+		git(outside, ['add', 'notes.txt']);
+		git(outside, ['-c', 'user.name=t', '-c', 'user.email=t@t', 'commit', '-qm', 'init']);
+		git(archive, ['clone', '--quiet', '--shared', outside, 'borrowed']);
+		expect(
+			existsSync(path.join(archive, 'borrowed', '.git', 'objects', 'info', 'alternates')),
+		).toBe(true);
+		expect(checkoutBoundaryProblem(archive, 'borrowed')).toContain('borrows objects');
+		expect(await checkoutGitBoundaryProblem(archive, 'borrowed')).toContain('borrows objects');
+
+		const entryNamed = (name: string) =>
+			inspectArchive(archive).entries.find((candidate) => candidate.name === name);
+		const borrowed = entryNamed('borrowed');
+		expect(borrowed?.boundaryError).toContain('borrows objects');
+		if (borrowed === undefined) return;
+		// Refused with the boundary code, which forced repair never replaces, and fsck never runs.
+		const refused = await verifyCheckout(borrowed);
+		expect(refused.report.findings.map((finding) => finding.code)).toEqual([
+			'checkout-outside-archive',
+		]);
+
+		// The same history committed in the checkout itself is self-contained and verifies.
+		const real = path.join(archive, 'real');
+		git(real, ['remote', 'add', 'origin', 'https://github.com/owner/repository.git']);
+		git(real, ['config', 'starsync.repository-id', '42']);
+		git(real, ['config', 'starsync.repository-slug', 'owner/repository']);
+		writeFileSync(path.join(real, 'notes.txt'), 'one\n');
+		git(real, ['add', 'notes.txt']);
+		git(real, ['-c', 'user.name=t', '-c', 'user.email=t@t', 'commit', '-qm', 'init']);
+		const ordinary = entryNamed('real');
+		expect(ordinary?.boundaryError).toBeNull();
+		if (ordinary === undefined) return;
+		const verified = await verifyCheckout(ordinary);
+		expect(verified.report.findings.map((finding) => finding.code)).toContain(
+			'git-integrity-valid',
+		);
+	});
+
+	test.skipIf(process.platform === 'win32')(
+		'an alternates entry that cannot be inspected is unconfirmed, not clean',
+		() => {
+			const { archive } = fixture();
+			// objects/info as a file makes looking up objects/info/alternates fail with ENOTDIR,
+			// which is neither present nor absent. (Windows reports that lookup as plain absence.)
+			const info = path.join(archive, 'real', '.git', 'objects', 'info');
+			rmSync(info, { force: true, recursive: true });
+			writeFileSync(info, 'not a directory\n');
+			expect(checkoutBoundaryProblem(archive, 'real')).toContain('Cannot confirm');
+		},
+	);
+
 	test('sync lists a linked name as occupied and blocks it', async () => {
 		const { archive, outside } = fixture();
 		link(archive, outside);

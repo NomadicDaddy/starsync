@@ -54,16 +54,24 @@ const gitMetadataProblem = (checkoutPath: string): null | string => {
 	if (lstatIfPresent(path.join(checkoutPath, '.git', 'commondir')) !== undefined) {
 		return 'Its Git metadata names a common directory, which can point Git outside the checkout.';
 	}
+	// Git reads objects from every store this file names, and fsck --full checks them too, so a
+	// checkout that borrows objects would pass verification with history the archive doesn't hold.
+	const alternates = path.join(checkoutPath, '.git', 'objects', 'info', 'alternates');
+	if (lstatIfPresent(alternates) !== undefined) {
+		return 'Its Git metadata borrows objects from another object store (objects/info/alternates), so its history is not held in the archive.';
+	}
 	return null;
 };
 
 /**
  * Why an archive entry can't be trusted to keep Git work inside the archive, or null when it is a
  * real directory directly under the canonical archive root whose Git metadata, if it has any, is
- * its own `.git` directory. A link or junction in its place, a `.git` file or link, and a
- * `commondir` redirect all count, because sync and rename would otherwise fetch, write identity
- * metadata or move files outside the selected archive. An entry that is neither a directory nor a
- * link is not a checkout, so it has no problem here.
+ * its own `.git` directory holding its own objects. A link or junction in its place, a `.git` file
+ * or link, a `commondir` redirect and an alternates file all count, because sync and rename would
+ * otherwise fetch, write identity metadata or move files outside the selected archive, and
+ * verification would accept history the archive doesn't hold. An entry whose alternates entry
+ * can't be inspected is unconfirmed, not clean. An entry that is neither a directory nor a link is
+ * not a checkout, so it has no problem here.
  */
 export const checkoutBoundaryProblem = (targetPath: string, name: string): null | string => {
 	const checkoutPath = path.join(targetPath, name);
