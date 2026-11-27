@@ -16,6 +16,15 @@ All notable changes to this project will be documented in this file. Format foll
   1.0.6). Secret formats, private keys and home-directory paths still refuse. This affects
   contributors to this repository only, not installed copies of StarSync.
 
+## [2.5.12] - 2026-11-27
+
+### Security
+
+- A rejected GitHub API request no longer writes anything to the terminal outside StarSync's
+  own report. The GitHub client library printed its own log line on errors, including the
+  request ID GitHub returned, straight to standard error. Its logging is now switched off. The
+  failure still appears in the report as before, with the same codes and exit status.
+
 ## [2.5.11] - 2026-11-27
 
 ### Security
