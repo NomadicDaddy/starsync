@@ -4,7 +4,11 @@ import path from 'node:path';
 
 import type { Finding } from './reporting.ts';
 
-import { CURRENT_ARCHIVE_FORMAT, readArchiveConfig } from './archive-config.ts';
+import {
+	CURRENT_ARCHIVE_FORMAT,
+	readArchiveConfig,
+	readArchiveConfigJson,
+} from './archive-config.ts';
 import {
 	CHECKOUT_CONFIG_QUERY,
 	CHECKOUT_CONFIG_RUNS_COMMANDS,
@@ -197,10 +201,9 @@ const currentArchiveContract = (): ArchiveInspection => ({
 });
 
 const readConfiguredArchiveContract = (targetPath: string): ArchiveInspection => {
-	const configPath = path.join(targetPath, '.starsync', 'config.json');
 	let parsed: unknown;
 	try {
-		parsed = JSON.parse(fs.readFileSync(configPath, 'utf-8')) as unknown;
+		parsed = readArchiveConfigJson(targetPath);
 	} catch (err) {
 		return failure(
 			'invalid',

@@ -1,9 +1,14 @@
 import { afterEach, describe, expect, spyOn, test } from 'bun:test';
-import { mkdtempSync, rmSync } from 'node:fs';
+import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
 
-import { initArchive } from '../src/lib/archive-api.ts';
+import { initArchive, normalizeArchiveDates, verifyArchive } from '../src/lib/archive-api.ts';
+import {
+	ARCHIVE_CONFIG_INVALID_JSON,
+	readArchiveConfig,
+	writeArchiveConfig,
+} from '../src/lib/archive-config.ts';
 import { createCommandReport, createCommandReporter, createFinding } from '../src/lib/reporting.ts';
 import { createRepositoryHost } from '../src/lib/repository-host.ts';
 import { sanitizeMessage } from '../src/lib/secret-safety.ts';
@@ -277,5 +282,66 @@ describe('quoted secret field redaction', () => {
 		const output = captureStreams(() => createCommandReporter(true).emit(report));
 		expect(output).not.toContain(ECHOED);
 		expect(output).toContain('Authorization');
+	});
+});
+
+describe('malformed archive config', () => {
+	// A format-2 config with an opaque value pasted unquoted where the login belongs, so it isn't
+	// JSON. Bun's parser names an unexpected identifier in full, so this one has no dash to stop it.
+	const pasted = 'opaqueFixtureValue7f3a9c';
+	const malformedText = `{"archiveFormat": 2, "owner": {"id": 7, "login": ${pasted}}}`;
+	const archiveWith = (text: null | string): string => {
+		const root = mkdtempSync(path.join(tmpdir(), 'starsync-config-redaction-'));
+		temporaryRoots.push(root);
+		const archive = path.join(root, 'archive');
+		mkdirSync(archive);
+		if (text === null) writeArchiveConfig(archive, { id: 7, login: 'archive-owner' });
+		else {
+			mkdirSync(path.join(archive, '.starsync'));
+			writeFileSync(path.join(archive, '.starsync', 'config.json'), text);
+		}
+		return archive;
+	};
+	const cli = (args: string[]): string => {
+		const result = Bun.spawnSync({
+			cmd: [process.execPath, 'src/cli.ts', ...args],
+			stderr: 'pipe',
+			stdout: 'pipe',
+		});
+		return `${result.stdout.toString()}\n${result.stderr.toString()}`;
+	};
+
+	test("the parser's own message would quote the value, which is what the reports must not", () => {
+		// The control: without the decoder, the value reaches the diagnostic text.
+		expect(() => JSON.parse(malformedText)).toThrow(pasted);
+		expect(() => readArchiveConfig(archiveWith(malformedText))).toThrow(
+			ARCHIVE_CONFIG_INVALID_JSON,
+		);
+	});
+
+	test('verify and dates reports, and both verify CLI modes, keep the value out', async () => {
+		const archive = archiveWith(malformedText);
+		const verification = await verifyArchive({ targetPath: archive });
+		const dates = await normalizeArchiveDates({ targetPath: archive });
+		expect(verification.exitCode).not.toBe(0);
+		expect(dates.exitCode).not.toBe(0);
+		for (const output of [
+			JSON.stringify(verification),
+			JSON.stringify(dates),
+			cli(['verify', archive]),
+			cli(['verify', '--json', archive]),
+		]) {
+			expect(output).not.toContain(pasted);
+			// Still actionable: it names the file and the fix.
+			expect(output).toContain('config.json is not valid JSON');
+		}
+		expect(verification.findings.map((finding) => finding.code)).toContain(
+			'invalid-archive-config',
+		);
+	});
+
+	test('a valid format-2 config still verifies', async () => {
+		const verification = await verifyArchive({ targetPath: archiveWith(null) });
+		expect(verification.exitCode).toBe(0);
 	});
 });
