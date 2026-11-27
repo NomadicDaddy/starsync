@@ -1,8 +1,8 @@
 import type { ArchiveHost } from './archive-host.ts';
-import type { ArchiveEntry } from './archive-inspection.ts';
 import type { RenamePreview } from './reporting.ts';
 import type { RepositoryResolver, ResolvedRepository } from './repository-resolution.ts';
 
+import { type ArchiveEntry, entryGitRefusal } from './archive-inspection.ts';
 import { readCheckoutIdentity } from './checkout-identity.ts';
 import { readStatusPaths } from './git-exec.ts';
 import { type CheckoutReport, createFinding } from './reporting.ts';
@@ -41,9 +41,8 @@ const parseResolvableOrigin = (
 	entry: ArchiveEntry,
 	host: ArchiveHost,
 ): { owner: string; repository: string } | CheckoutReport => {
-	if (entry.boundaryError !== null) {
-		return failedCheckout(entry, 'checkout-outside-archive', entry.boundaryError);
-	}
+	const refusal = entryGitRefusal(entry);
+	if (refusal !== null) return failedCheckout(entry, refusal.code, refusal.message);
 	if (!entry.isGitCheckout) {
 		return failedCheckout(
 			entry,

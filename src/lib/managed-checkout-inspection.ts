@@ -5,6 +5,10 @@ import type { ArchiveHost } from './archive-host.ts';
 import type { ManagedCheckout } from './managed-checkout-planning.ts';
 import type { CheckoutReport } from './reporting.ts';
 
+import {
+	CHECKOUT_CONFIG_RUNS_COMMANDS,
+	readCheckoutCommandConfigProblem,
+} from './checkout-command-config.ts';
 import { readCheckoutIdentity } from './checkout-identity.ts';
 import { sameFilesystemEntry } from './filesystem-identity.ts';
 import { runGit } from './git-exec.ts';
@@ -198,6 +202,13 @@ export const inspectManagedCheckoutEntry = async (
 	}
 	const checkoutPath = path.join(targetPath, name);
 	if (!fs.existsSync(path.join(checkoutPath, '.git'))) return emptyInspection();
+	const configProblem = await readCheckoutCommandConfigProblem(checkoutPath);
+	if (configProblem !== null) {
+		return {
+			checkout: null,
+			report: blockedCheckoutReport(name, CHECKOUT_CONFIG_RUNS_COMMANDS, configProblem),
+		};
+	}
 	try {
 		return await inspectGitCheckout(checkoutPath, name, host);
 	} catch (err) {

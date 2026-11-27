@@ -3,6 +3,7 @@ import path from 'node:path';
 
 import type { ProcessRepositoryOptions, RefreshResult, RepoRecord } from './refresh.ts';
 
+import { readCheckoutCommandConfigProblem } from './checkout-command-config.ts';
 import { finalizeCheckoutIdentity } from './checkout-state-transition.ts';
 import { refreshCheckoutOnDefaultBranch } from './default-branch-refresh.ts';
 import { checkoutGitBoundaryProblem } from './managed-checkout-inspection.ts';
@@ -25,6 +26,22 @@ const finalizeExistingIdentity = async (
 		repositorySlug: repo.slug,
 	});
 	return metadataError === null ? result : buildRefreshFailure(result.name, metadataError);
+};
+
+/**
+ * Refreshes an existing checkout unless its own Git config sets a command Git would act on during
+ * the refresh's status, fetch, switch and merge. Checked here, just before those run, rather than
+ * trusted from the earlier archive scan.
+ */
+const refreshExistingCheckout = async (
+	repoPath: string,
+	folderName: string,
+	defaultBranch: string,
+): Promise<RefreshResult> => {
+	const configProblem = await readCheckoutCommandConfigProblem(repoPath);
+	return configProblem === null
+		? refreshCheckoutOnDefaultBranch(repoPath, folderName, defaultBranch)
+		: buildRefreshFailure(folderName, configProblem);
 };
 
 /**
@@ -54,7 +71,7 @@ export const processRepository = async (
 	} else if (!hasGitDir) {
 		result = await cloneRepository(repo, targetBase, options);
 	} else {
-		result = await refreshCheckoutOnDefaultBranch(repoPath, folderName, repo.defaultBranch);
+		result = await refreshExistingCheckout(repoPath, folderName, repo.defaultBranch);
 	}
 	const finalized = await finalizeExistingIdentity(repo, repoPath, result);
 	return { ...finalized, pendingRename: repo.pendingRename ?? false };

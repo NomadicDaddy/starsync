@@ -6,6 +6,19 @@ All notable changes to this project will be documented in this file. Format foll
 
 ### Security
 
+- StarSync no longer runs Git in a checkout whose own Git config sets a command Git would act on
+  during sync, verify or rename preview. Such settings include a filter driver (`filter.<driver>`
+  `clean`, `smudge` or `process`), `core.attributesFile`, `core.sshCommand`, a credential helper,
+  `core.askPass`, a `url.<base>.insteadOf` rewrite, `remote.origin.uploadpack` and a `protocol`
+  policy.
+  - The check covers the checkout's `.git/config`, the files it brings in through `include.path`
+    or a matching `includeIf`, and its worktree config.
+  - Such a checkout is reported as blocked, with the code `checkout-config-runs-commands` and a
+    reason naming the kind of setting but not its value. Nothing more runs there, and `verify
+    --force` leaves it for you.
+  - This closes the 2.5.5 limitation where sync could run a filter command a managed checkout
+    configured.
+  - The same settings in your user or system Git config keep working as before, Git LFS included.
 - The repository now ignores every dotenv file Bun loads, including the `.env.development`,
   `.env.production` and `.env.test` overlays, so a token placed in one can't be committed by
   accident. `.env.example` stays trackable, and a test checks each file against the ignore rules.

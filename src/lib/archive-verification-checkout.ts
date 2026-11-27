@@ -1,7 +1,7 @@
 import type { ArchiveHost } from './archive-host.ts';
-import type { ArchiveEntry } from './archive-inspection.ts';
 import type { CheckoutReport, Finding } from './reporting.ts';
 
+import { type ArchiveEntry, entryGitRefusal } from './archive-inspection.ts';
 import {
 	canonicalCheckoutName,
 	REPOSITORY_ID_KEY,
@@ -257,9 +257,10 @@ export const verifyCheckout = async (
 	entry: ArchiveEntry,
 	host: ArchiveHost = 'github.com',
 ): Promise<VerifiedCheckout> => {
-	if (entry.boundaryError !== null) {
-		return failEntry(entry, 'checkout-outside-archive', entry.boundaryError);
-	}
+	// A command the checkout's own config sets would run under this verification's status read, so
+	// it fails like a boundary breach: nothing more runs, and forced repair leaves it for a person.
+	const refusal = entryGitRefusal(entry);
+	if (refusal !== null) return failEntry(entry, refusal.code, refusal.message);
 	if (!entry.isGitCheckout) {
 		return failEntry(entry, 'unrelated-archive-entry', 'Archive entry is not a Git checkout.');
 	}

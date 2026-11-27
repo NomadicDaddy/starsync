@@ -90,6 +90,7 @@ const repairEntry = async (
 			...entry,
 			boundaryError: null,
 			boundaryUnverified: null,
+			commandConfigError: null,
 			gitError: null,
 			name: replacementName,
 			origin: `https://${readArchiveConfig(options.repair.targetPath).host ?? 'github.com'}/${repaired.repository.slug}.git`,

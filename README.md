@@ -187,6 +187,14 @@ blocked. Moved upstream tags retain their archived target and produce a warning.
 Git LFS object breaks a clone or refresh, StarSync retries once with `GIT_LFS_SKIP_SMUDGE=1` and
 keeps the pointer file without persisting that setting.
 
+StarSync won't run Git in a checkout whose own config sets a command Git would act on. That
+covers `.git/config`, anything it includes, and the worktree config. The settings are a filter
+driver's `clean`, `smudge` or `process`, `core.attributesFile`, `core.sshCommand`, a credential
+helper, `core.askPass`, a `url.<base>.insteadOf` rewrite, `remote.origin.uploadpack` and a
+`protocol` policy. Sync, `verify` and `rename` report such a checkout as blocked with
+`checkout-config-runs-commands`, and `verify --force` doesn't replace it. Set those in your user
+Git config instead, where they keep working, Git LFS included.
+
 On platforms that cannot represent a repository path, StarSync preserves the path in Git history
 and the index while excluding its working-tree copy through sparse checkout. Such paths do not
 count as local work; genuine staged, unstaged, untracked, or conflicted changes still block.
