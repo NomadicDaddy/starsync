@@ -15,6 +15,10 @@ All notable changes to this project will be documented in this file. Format foll
   matches the private pattern file now prints a warning instead of refusing the commit (smokestack
   1.0.6). Secret formats, private keys and home-directory paths still refuse. This affects
   contributors to this repository only, not installed copies of StarSync.
+- The maintainer live smoke check (`bun run smoke:live`) now redacts credentials from everything
+  it prints, the same way the `starsync` command does. A token inside a target path, or in a
+  provider error, used to appear in its usage messages, its final error line and its JSON
+  report. This affects contributors to this repository only, not installed copies of StarSync.
 
 ## [2.5.13] - 2026-11-27
 
