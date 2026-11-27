@@ -16,6 +16,17 @@ All notable changes to this project will be documented in this file. Format foll
   1.0.6). Secret formats, private keys and home-directory paths still refuse. This affects
   contributors to this repository only, not installed copies of StarSync.
 
+## [2.5.11] - 2026-11-27
+
+### Security
+
+- A finding that names a repository origin now prints only its scheme, host and path. Query
+  values and the fragment are left out, as embedded credentials already were, since a token can
+  sit in a query parameter under any name. Before, an origin such as
+  `https://github.com/owner/repo.git?access_token=…` was printed whole in `verify` and `sync`
+  reports and in their JSON. An HTTPS origin that can't be parsed is shown as
+  `[unreadable origin]`. Finding codes and exit codes are unchanged.
+
 ## [2.5.10] - 2026-11-26
 
 ### Security
