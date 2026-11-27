@@ -40,6 +40,31 @@ export const hasEmbeddedCredentials = (url: string): boolean => {
 export const sanitizeUrl = (url: string): string =>
 	url.replace(EMBEDDED_USERPASS_RE, '$1').replace(EMBEDDED_TOKEN_RE, '$1');
 
+/** Printed in place of an HTTP or HTTPS origin whose parts can't be read safely. */
+export const UNREADABLE_ORIGIN = '[unreadable origin]';
+
+/**
+ * An origin as a finding may print it. An HTTP or HTTPS origin keeps only its scheme, host and
+ * path: userinfo, query values and the fragment can carry credentials under any parameter name,
+ * so none of them is printed, and one that doesn't parse prints UNREADABLE_ORIGIN. Other forms
+ * (SSH) keep sanitizeUrl's handling and lose any query or fragment. For printing only; repository
+ * identity is parsed from the origin itself.
+ *
+ *   https://user:token@github.com/owner/repo.git?access_token=x#y → https://github.com/owner/repo.git
+ *   git@github.com:owner/repo.git                                  → unchanged
+ */
+export const formatOriginForDiagnostic = (origin: string): string => {
+	if (/^https?:\/\//i.test(origin)) {
+		try {
+			const parsed = new URL(origin);
+			return `${parsed.protocol}//${parsed.host}${parsed.pathname}`;
+		} catch {
+			return UNREADABLE_ORIGIN;
+		}
+	}
+	return sanitizeUrl(origin).replace(/[?#][\s\S]*$/, '');
+};
+
 // ── Secret redaction ────────────────────────────────────────────────────────
 
 /** GitHub classic PAT prefixes: ghp_ (personal), gho_ (OAuth), ghs_ (server), ghu_ (user). */

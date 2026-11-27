@@ -15,10 +15,10 @@ import { runGit } from './git-exec.ts';
 import { blockedCheckoutReport } from './managed-checkout-classification.ts';
 import { parseGitHubRepositorySlug } from './repository-resolution.ts';
 import {
+	formatOriginForDiagnostic,
 	hasEmbeddedCredentials,
 	isArchiveHostUrl,
 	sanitizeMessage,
-	sanitizeUrl,
 } from './secret-safety.ts';
 
 export interface ManagedCheckoutInspection {
@@ -181,7 +181,7 @@ const inspectGitCheckout = async (
 			report: blockedCheckoutReport(
 				name,
 				'identity-origin-mismatch',
-				`Managed checkout identity does not match origin ${sanitizeUrl(origin)}.`,
+				`Managed checkout identity does not match origin ${formatOriginForDiagnostic(origin)}.`,
 			),
 		};
 	}

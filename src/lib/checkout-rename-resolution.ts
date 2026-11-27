@@ -8,10 +8,10 @@ import { readStatusPaths } from './git-exec.ts';
 import { type CheckoutReport, createFinding } from './reporting.ts';
 import { parseGitHubRepositorySlug } from './repository-resolution.ts';
 import {
+	formatOriginForDiagnostic,
 	hasEmbeddedCredentials,
 	isArchiveHostUrl,
 	sanitizeMessage,
-	sanitizeUrl,
 } from './secret-safety.ts';
 import { areAllPathsUnrepresentable } from './windows-checkout.ts';
 
@@ -61,7 +61,7 @@ const parseResolvableOrigin = (
 		return failedCheckout(
 			entry,
 			'credential-bearing-origin',
-			`Remote origin contains embedded credentials: ${sanitizeUrl(entry.origin)}`,
+			`Remote origin contains embedded credentials: ${formatOriginForDiagnostic(entry.origin)}`,
 		);
 	}
 	const slug = isArchiveHostUrl(entry.origin, host)
@@ -73,8 +73,8 @@ const parseResolvableOrigin = (
 			entry,
 			'invalid-origin',
 			isArchiveHostUrl(entry.origin, host)
-				? `Cannot parse a repository slug from ${sanitizeUrl(entry.origin)}`
-				: `Remote origin does not match archive host ${host}: ${sanitizeUrl(entry.origin)}`,
+				? `Cannot parse a repository slug from ${formatOriginForDiagnostic(entry.origin)}`
+				: `Remote origin does not match archive host ${host}: ${formatOriginForDiagnostic(entry.origin)}`,
 		)
 	);
 };

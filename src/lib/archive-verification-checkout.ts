@@ -12,10 +12,10 @@ import { createFinding } from './reporting.ts';
 import { parseGitHubRepositorySlug } from './repository-resolution.ts';
 import {
 	CREDENTIAL_GUIDANCE,
+	formatOriginForDiagnostic,
 	hasEmbeddedCredentials,
 	isArchiveHostUrl,
 	sanitizeMessage,
-	sanitizeUrl,
 } from './secret-safety.ts';
 import { areAllPathsUnrepresentable } from './windows-checkout.ts';
 
@@ -119,7 +119,7 @@ const verifyOrigin = (entry: ArchiveEntry, state: VerificationState, host: Archi
 		addBlockedFinding(
 			state,
 			'credential-bearing-origin',
-			`Remote origin contains embedded credentials: ${sanitizeUrl(entry.origin)}. ${CREDENTIAL_GUIDANCE}`,
+			`Remote origin contains embedded credentials: ${formatOriginForDiagnostic(entry.origin)}. ${CREDENTIAL_GUIDANCE}`,
 		);
 		return;
 	}
@@ -127,7 +127,7 @@ const verifyOrigin = (entry: ArchiveEntry, state: VerificationState, host: Archi
 		addBlockedFinding(
 			state,
 			'invalid-origin',
-			`Remote origin does not match archive host ${host}: ${sanitizeUrl(entry.origin)}`,
+			`Remote origin does not match archive host ${host}: ${formatOriginForDiagnostic(entry.origin)}`,
 		);
 		return;
 	}
@@ -136,7 +136,7 @@ const verifyOrigin = (entry: ArchiveEntry, state: VerificationState, host: Archi
 		addBlockedFinding(
 			state,
 			'invalid-origin',
-			`Cannot parse a repository slug from ${sanitizeUrl(entry.origin)}`,
+			`Cannot parse a repository slug from ${formatOriginForDiagnostic(entry.origin)}`,
 		);
 	}
 };

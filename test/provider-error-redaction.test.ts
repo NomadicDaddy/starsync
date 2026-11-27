@@ -3,7 +3,12 @@ import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
 
-import { initArchive, normalizeArchiveDates, verifyArchive } from '../src/lib/archive-api.ts';
+import {
+	initArchive,
+	normalizeArchiveDates,
+	syncArchive,
+	verifyArchive,
+} from '../src/lib/archive-api.ts';
 import {
 	ARCHIVE_CONFIG_INVALID_JSON,
 	readArchiveConfig,
@@ -11,7 +16,11 @@ import {
 } from '../src/lib/archive-config.ts';
 import { createCommandReport, createCommandReporter, createFinding } from '../src/lib/reporting.ts';
 import { createRepositoryHost } from '../src/lib/repository-host.ts';
-import { sanitizeMessage } from '../src/lib/secret-safety.ts';
+import {
+	formatOriginForDiagnostic,
+	sanitizeMessage,
+	UNREADABLE_ORIGIN,
+} from '../src/lib/secret-safety.ts';
 
 // An opaque credential: no provider prefix, so only its position can mark it as secret.
 const ECHOED = 'opaque-fixture-value-7f3a9c';
@@ -343,5 +352,116 @@ describe('malformed archive config', () => {
 	test('a valid format-2 config still verifies', async () => {
 		const verification = await verifyArchive({ targetPath: archiveWith(null) });
 		expect(verification.exitCode).toBe(0);
+	});
+});
+
+describe('origin diagnostics', () => {
+	// Query values under a name the sanitizer knows and under one it can't recognize.
+	const named = 'namedQueryValue4c81d2';
+	const generic = 'genericQueryValue5b2e90';
+	const cli = (args: string[]): string => {
+		const result = Bun.spawnSync({
+			cmd: [process.execPath, 'src/cli.ts', ...args],
+			stderr: 'pipe',
+			stdout: 'pipe',
+		});
+		return `${result.stdout.toString()}\n${result.stderr.toString()}`;
+	};
+	const git = (cwd: string, args: string[]): void => {
+		const result = Bun.spawnSync({
+			cmd: ['git', ...args],
+			cwd,
+			stderr: 'pipe',
+			stdout: 'pipe',
+		});
+		if (result.exitCode !== 0) throw new Error(result.stderr.toString());
+	};
+	const archive = (): string => {
+		const root = mkdtempSync(path.join(tmpdir(), 'starsync-origin-redaction-'));
+		temporaryRoots.push(root);
+		writeArchiveConfig(root, { id: 7, login: 'archive-owner' });
+		return root;
+	};
+	const checkout = (root: string, name: string, origin: string): void => {
+		const directory = path.join(root, name);
+		mkdirSync(directory);
+		git(directory, ['init', '--quiet']);
+		git(directory, ['remote', 'add', 'origin', origin]);
+	};
+
+	test('keeps scheme, host and path, and drops userinfo, query and fragment', () => {
+		expect(
+			formatOriginForDiagnostic(
+				`https://user:${named}@github.com/owner/repo.git?access_token=${named}&state=${generic}#${generic}`,
+			),
+		).toBe('https://github.com/owner/repo.git');
+		expect(formatOriginForDiagnostic('https://github.com/owner/repo.git')).toBe(
+			'https://github.com/owner/repo.git',
+		);
+		expect(formatOriginForDiagnostic('git@github.com:owner/repo.git')).toBe(
+			'git@github.com:owner/repo.git',
+		);
+		expect(formatOriginForDiagnostic(`git@github.com:owner/repo.git?state=${generic}`)).toBe(
+			'git@github.com:owner/repo.git',
+		);
+		// An HTTPS origin that doesn't parse can't be split safely, so none of it is printed.
+		expect(formatOriginForDiagnostic(`https://[${generic}/owner/repo.git`)).toBe(
+			UNREADABLE_ORIGIN,
+		);
+	});
+
+	test('verify keeps query values out of the report and both CLI modes, with context kept', async () => {
+		const root = archive();
+		checkout(root, 'named--owner', `https://github.com/owner/named.git?access_token=${named}`);
+		checkout(
+			root,
+			'generic--owner',
+			`https://github.com/owner/generic.git?state=${generic}#${generic}`,
+		);
+		checkout(root, 'clean--owner', 'https://github.com/owner/clean.git');
+		const report = await verifyArchive({ targetPath: root });
+		const codes = report.checkouts.flatMap((entry) => entry.findings.map((f) => f.code));
+		expect(codes).toContain('invalid-origin');
+		const outputs = [
+			JSON.stringify(report),
+			cli(['verify', root]),
+			cli(['verify', '--json', root]),
+		];
+		for (const output of outputs) {
+			expect(output).not.toContain(named);
+			expect(output).not.toContain(generic);
+			expect(output).toContain('https://github.com/owner/named.git');
+			expect(output).toContain('https://github.com/owner/generic.git');
+		}
+	});
+
+	test('a sync preview keeps a starred repository origin query value out of its report', async () => {
+		installFetch(async (input) => {
+			const url = new URL(input instanceof Request ? input.url : String(input));
+			if (url.pathname === '/user') return Response.json({ id: 7, login: 'archive-owner' });
+			if (url.pathname === '/user/starred')
+				return Response.json([
+					{
+						clone_url: `https://example.invalid/owner/elsewhere.git?state=${generic}`,
+						default_branch: 'main',
+						full_name: 'owner/elsewhere',
+						id: 9,
+						name: 'elsewhere',
+					},
+				]);
+			return new Response('not found', { status: 404 });
+		});
+		const report = await syncArchive({ dryRun: true, targetPath: archive(), token: ECHOED });
+		const invalid = report.checkouts.flatMap((entry) =>
+			entry.findings.filter((finding) => finding.code === 'invalid-origin'),
+		);
+		expect(invalid).toHaveLength(1);
+		expect(invalid[0]?.message).toContain('https://example.invalid/owner/elsewhere.git');
+		for (const output of [
+			JSON.stringify(report),
+			captureStreams(() => createCommandReporter(true).emit(report)),
+			captureStreams(() => createCommandReporter(false).emit(report)),
+		])
+			expect(output).not.toContain(generic);
 	});
 });
