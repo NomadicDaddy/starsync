@@ -9,7 +9,7 @@ export interface ArchiveLockContainmentFailure {
 
 const notContained = (problem: string): ArchiveLockContainmentFailure => ({
 	code: 'archive-lock-not-contained',
-	message: `${problem} The lock was not read or removed; check the archive's .starsync directory by hand.`,
+	message: `${problem} No lock was created, read or removed; check the archive's .starsync directory by hand.`,
 	ok: false,
 });
 
@@ -76,5 +76,24 @@ export const lockContainmentFailure = (
 			message: `Cannot inspect archive metadata: ${err instanceof Error ? err.message : String(err)}`,
 			ok: false,
 		};
+	}
+};
+
+/**
+ * Cleans up after a create whose write or fsync failed. The lock file is removed only when the
+ * containment check passes just before the removal and the path still names the file the create
+ * opened (same device and file ID as the open descriptor). Otherwise, or if any step fails, the
+ * partial lock stays for unlock to assess, and the caller reports the original write error.
+ */
+export const removeFailedLockFile = (lockPath: string, descriptor: number): void => {
+	try {
+		const targetPath = path.dirname(path.dirname(lockPath));
+		if (lockContainmentFailure(targetPath, path.basename(lockPath)) !== null) return;
+		const opened = fs.fstatSync(descriptor, { bigint: true });
+		const named = fs.lstatSync(lockPath, { bigint: true });
+		if (opened.ino === 0n || opened.ino !== named.ino || opened.dev !== named.dev) return;
+		fs.unlinkSync(lockPath);
+	} catch {
+		// The original write error is the actionable failure; the partial lock is left in place.
 	}
 };

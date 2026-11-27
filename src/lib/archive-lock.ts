@@ -4,7 +4,7 @@ import path from 'node:path';
 import type { ArchiveLockMetadata, ArchiveLockRuntime } from './archive-lock-metadata.ts';
 import type { Subcommand } from './cli-utils.ts';
 
-import { lockContainmentFailure } from './archive-lock-containment.ts';
+import { lockContainmentFailure, removeFailedLockFile } from './archive-lock-containment.ts';
 import {
 	createArchiveLockRuntime,
 	describeArchiveLock,
@@ -106,11 +106,7 @@ const createLockFile = (
 		fs.writeFileSync(descriptor, raw, 'utf8');
 		fs.fsyncSync(descriptor);
 	} catch (err) {
-		try {
-			fs.unlinkSync(lockPath);
-		} catch {
-			// The original write error is the actionable failure.
-		}
+		removeFailedLockFile(lockPath, descriptor);
 		throw err;
 	} finally {
 		fs.closeSync(descriptor);
@@ -189,7 +185,8 @@ export const acquireArchiveLock = (
 	let cleanupMetadataDirectory = metadataDirectoryCreated;
 	let reclaimed: ArchiveLockMetadata | null = null;
 	for (let attempt = 0; attempt < 4; attempt++) {
-		// Checked before every create, so a lock is never created through a linked .starsync.
+		// Checked just before every create, so no lock is created through a .starsync that is a link
+		// at the time of the check.
 		const refused = lockContainmentFailure(resolvedTarget, ARCHIVE_LOCK_FILENAME);
 		if (refused) return refused;
 		try {
