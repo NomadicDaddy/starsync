@@ -415,13 +415,17 @@ describe('origin diagnostics', () => {
 			'ssh://git@github.com:22/owner/repo.git',
 		);
 		// Without safe parts to show, nothing of the origin is printed: an HTTPS origin that doesn't
-		// parse, a path with an escape or other characters, and text that is no origin form at all.
+		// parse, a path with an escape or other characters, text that is no origin form at all, and
+		// local paths, including Windows drive-relative ones, which have no user@ to be SSH.
 		for (const unsafe of [
 			`https://[${generic}/owner/repo.git`,
 			`https://github.com/owner/${generic}%3Dx`,
 			`git@github.com:owner/repo.git;${generic}`,
 			`not an origin ${generic}`,
 			`/srv/git/${generic}.git`,
+			`C:Users/${generic}/repo.git`,
+			`C:${generic}.git`,
+			`C:\\Users\\${generic}\\repo.git`,
 		])
 			expect(formatOriginForDiagnostic(unsafe)).toBe(UNREADABLE_ORIGIN);
 	});

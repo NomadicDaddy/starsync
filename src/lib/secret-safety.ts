@@ -48,8 +48,10 @@ export const UNREADABLE_ORIGIN = '[unreadable origin]';
 const SAFE_HOST_RE = /^[a-z\d](?:[a-z\d.-]*[a-z\d])?(?::\d+)?$/i;
 const SAFE_URL_PATH_RE = /^(?:\/[\w.~-]+)*\/?$/;
 const SAFE_SCP_PATH_RE = /^[\w.~-]+(?:\/[\w.~-]+)*\/?$/;
-// The SCP-like SSH form, user@host:path. The user is shown only when it's the conventional git.
-const SCP_ORIGIN_RE = /^(?:([^@/\s]+)@)?([^:/\s]+):(?!\/\/)(.*)$/;
+// The SCP-like SSH form, user@host:path, with the user required: without it a Windows
+// drive-relative path (C:Users/me/repo.git) would read as a one-letter host and print its path.
+// The user is shown only when it's the conventional git.
+const SCP_ORIGIN_RE = /^([^@/\s]+)@([^:/\s]+):(?!\/\/)(.*)$/;
 
 const shownUser = (user: string): string => (user === 'git' ? 'git@' : '');
 
