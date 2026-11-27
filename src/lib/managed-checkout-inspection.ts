@@ -10,6 +10,7 @@ import {
 	readCheckoutCommandConfigProblem,
 } from './checkout-command-config.ts';
 import { readCheckoutIdentity } from './checkout-identity.ts';
+import { isPlainDirectory, lstatIfPresent, objectStoreProblem } from './checkout-object-store.ts';
 import { sameFilesystemEntry } from './filesystem-identity.ts';
 import { runGit } from './git-exec.ts';
 import { blockedCheckoutReport } from './managed-checkout-classification.ts';
@@ -42,38 +43,6 @@ const emptyInspection = (): ManagedCheckoutInspection => ({ checkout: null, repo
  */
 const canonicalPath = (target: string): string => fs.realpathSync.native(target);
 
-const lstatIfPresent = (entryPath: string): fs.Stats | undefined =>
-	fs.lstatSync(entryPath, { throwIfNoEntry: false });
-
-const isPlainDirectory = (entry: fs.Stats): boolean =>
-	entry.isDirectory() && !entry.isSymbolicLink();
-
-/**
- * Why the checkout's object store may not be its own, or null. Each component of
- * .git/objects/info that exists must be a real directory, so the objects are in this checkout's
- * .git and a missing alternates entry really is missing. An alternates entry borrows objects from
- * another store: Git reads every store it names, and fsck --full checks them too, so such a
- * checkout would pass verification with history the archive doesn't hold.
- */
-const objectStoreProblem = (gitDirectory: string): null | string => {
-	const objectsPath = path.join(gitDirectory, 'objects');
-	const objects = lstatIfPresent(objectsPath);
-	if (objects === undefined) return null;
-	if (!isPlainDirectory(objects)) {
-		return 'Its .git/objects is a file or link, so its objects may be held outside the checkout.';
-	}
-	const infoPath = path.join(objectsPath, 'info');
-	const info = lstatIfPresent(infoPath);
-	if (info === undefined) return null;
-	if (!isPlainDirectory(info)) {
-		return 'Its .git/objects/info is a file or link, so Git could read object stores the archive does not hold.';
-	}
-	if (lstatIfPresent(path.join(infoPath, 'alternates')) !== undefined) {
-		return 'Its Git metadata borrows objects from another object store (objects/info/alternates), so its history is not held in the archive.';
-	}
-	return null;
-};
-
 const gitMetadataProblem = (checkoutPath: string): null | string => {
 	const gitEntry = lstatIfPresent(path.join(checkoutPath, '.git'));
 	if (gitEntry === undefined) return null;
@@ -90,11 +59,11 @@ const gitMetadataProblem = (checkoutPath: string): null | string => {
  * Why an archive entry can't be trusted to keep Git work inside the archive, or null when it is a
  * real directory directly under the canonical archive root whose Git metadata, if it has any, is
  * its own `.git` directory holding its own objects. A link or junction in its place, a `.git` file
- * or link, a `commondir` redirect and an alternates file all count, because sync and rename would
- * otherwise fetch, write identity metadata or move files outside the selected archive, and
- * verification would accept history the archive doesn't hold. An entry whose alternates entry
- * can't be inspected is unconfirmed, not clean. An entry that is neither a directory nor a link is
- * not a checkout, so it has no problem here.
+ * or link, a `commondir` redirect, and a link or alternates file in its object store all count,
+ * because sync and rename would otherwise fetch, write identity metadata or move files outside the
+ * selected archive, and verification would accept history the archive doesn't hold. An entry whose
+ * object store can't be inspected is unconfirmed, not clean. An entry that is neither a directory
+ * nor a link is not a checkout, so it has no problem here.
  */
 export const checkoutBoundaryProblem = (targetPath: string, name: string): null | string => {
 	const checkoutPath = path.join(targetPath, name);

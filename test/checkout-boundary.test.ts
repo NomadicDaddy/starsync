@@ -4,6 +4,7 @@ import {
 	existsSync,
 	mkdirSync,
 	mkdtempSync,
+	readdirSync,
 	readFileSync,
 	rmSync,
 	symlinkSync,
@@ -232,6 +233,31 @@ describe('checkout boundary', () => {
 		symlinkSync(path.join(outside, '.git', 'objects'), objects, 'junction');
 		expect(checkoutBoundaryProblem(archive, 'real')).toContain(
 			'.git/objects is a file or link',
+		);
+	});
+
+	test('a junctioned pack or fan-out folder inside a real object store is refused', () => {
+		const { archive, outside } = fixture();
+		writeFileSync(path.join(outside, 'notes.txt'), 'one\n');
+		git(outside, ['add', 'notes.txt']);
+		git(outside, ['-c', 'user.name=t', '-c', 'user.email=t@t', 'commit', '-qm', 'init']);
+		const outsideObjects = path.join(outside, '.git', 'objects');
+		const objects = path.join(archive, 'real', '.git', 'objects');
+		expect(checkoutBoundaryProblem(archive, 'real')).toBeNull();
+		// The pack folder borrowed from another repository's store.
+		const pack = path.join(objects, 'pack');
+		rmSync(pack, { force: true, recursive: true });
+		symlinkSync(path.join(outsideObjects, 'pack'), pack, 'junction');
+		expect(checkoutBoundaryProblem(archive, 'real')).toContain('.git/objects/pack is a link');
+		rmSync(pack, { force: true, recursive: true });
+		mkdirSync(pack);
+		expect(checkoutBoundaryProblem(archive, 'real')).toBeNull();
+		// One two-hex fan-out folder borrowed the same way.
+		const fanOut = readdirSync(outsideObjects).find((name) => /^[0-9a-f]{2}$/.test(name));
+		if (fanOut === undefined) throw new Error('The outside commit left no loose objects.');
+		symlinkSync(path.join(outsideObjects, fanOut), path.join(objects, fanOut), 'junction');
+		expect(checkoutBoundaryProblem(archive, 'real')).toContain(
+			`.git/objects/${fanOut} is a link`,
 		);
 	});
 
