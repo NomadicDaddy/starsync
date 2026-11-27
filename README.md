@@ -240,9 +240,9 @@ identity validation before publication. Before the original checkout is moved as
 `.starsync/replacements/`, and marks it published once the fresh checkout is in place. If
 publication fails, StarSync moves the original back to its folder. If that move fails too, the
 original stays at its backup name, the error names that name, and the record stays pending. The
-backup is deleted only when its record shows publication; after an interruption, a failed
-publication or a failed rollback it stays and is reported, because it may be the only copy. The same mode removes abandoned `.starsync-checkout-*`
-staging directories while holding the archive lock.
+backup is deleted only when its record shows publication; after an interruption or a failed
+rollback it stays and is reported, because it may be the only copy. The same mode removes abandoned
+`.starsync-checkout-*` staging directories while holding the archive lock.
 
 Because forced recovery clones, it takes the same startup reserve as `sync`: after that cleanup and
 before any checkout is replaced, StarSync measures the free space on the filesystem holding the
