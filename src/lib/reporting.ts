@@ -219,7 +219,8 @@ const sanitizeOutputValue = (value: unknown): unknown => {
 	);
 };
 
-const sanitizeReport = (report: CommandReport): CommandReport =>
+/** Redacts credentials from every string leaf of a report, keeping its shape. */
+export const sanitizeReport = (report: CommandReport): CommandReport =>
 	sanitizeOutputValue(report) as CommandReport;
 
 export const createCommandReporter = (json: boolean): CommandReporter => ({

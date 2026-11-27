@@ -8,11 +8,15 @@ import {
 	syncArchive,
 	verifyArchive,
 } from '../src/index.ts';
+import { sanitizeReport } from '../src/lib/reporting.ts';
+import { sanitizeMessage } from '../src/lib/secret-safety.ts';
 
 const usage = 'Usage: STARSYNC_LIVE_SMOKE=1 bun run smoke:live -- <temporary-managed-archive>';
 
+// Every message and report goes through the same redaction as the CLI's reporter, since a
+// caller-supplied path or a provider error can carry a credential.
 const failUsage = (message: string): never => {
-	console.error(message);
+	console.error(sanitizeMessage(message));
 	console.error(usage);
 	process.exit(2);
 };
@@ -75,9 +79,9 @@ const run = async (): Promise<void> => {
 	const synchronization = await syncArchive({ dryRun: true, targetPath, token });
 	const dates = await normalizeArchiveDates({ dryRun: true, targetPath });
 	const reports: Record<string, CommandReport> = {
-		dates,
-		synchronization,
-		verification,
+		dates: sanitizeReport(dates),
+		synchronization: sanitizeReport(synchronization),
+		verification: sanitizeReport(verification),
 	};
 	console.log(JSON.stringify(reports, null, 2));
 
@@ -87,6 +91,6 @@ const run = async (): Promise<void> => {
 };
 
 await run().catch((error: unknown) => {
-	console.error(error instanceof Error ? error.message : String(error));
+	console.error(sanitizeMessage(error instanceof Error ? error.message : String(error)));
 	process.exitCode = 1;
 });
