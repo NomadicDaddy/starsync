@@ -82,6 +82,11 @@ Supply the selected token through the current process environment or a credentia
 GITHUB_TOKEN=ghp_your_token_here npx starsync sync D:/archives/stars
 ```
 
+When StarSync runs under Bun, for example `bunx --bun starsync` or `bun run start` in a checkout,
+Bun also loads a `.env` file from the working directory, so a `GITHUB_TOKEN=` or `CODEBERG_TOKEN=`
+line there is enough. Keep that file out of version control. Node doesn't load `.env`, so with
+`npx starsync` or another Node launch the token must be in the shell or process environment.
+
 Set `TARGET_PATH_GITHUB` and `TARGET_PATH_CODEBERG` to keep separate default archive paths:
 
 ```dotenv
@@ -202,8 +207,10 @@ On platforms that cannot represent a repository path, StarSync preserves the pat
 and the index while excluding its working-tree copy through sparse checkout. Such paths do not
 count as local work; genuine staged, unstaged, untracked, or conflicted changes still block.
 
-`sync` takes the archive lock, removes abandoned StarSync-owned staging and damaged-backup
-directories, and then measures the free space on the filesystem holding the target. Below the
+`sync` takes the archive lock and removes abandoned StarSync-owned staging directories. It also
+removes a damaged-checkout backup, but only when that backup's replacement record shows the
+replacement was published; any other backup may be the only copy, so it stays and is reported.
+Then `sync` measures the free space on the filesystem holding the target. Below the
 minimum it refuses before querying stars or processing any repository. The default minimum is 1GB.
 `--min-free-space=SIZE` sets another one, as a byte count or with a `B`, `KB`, `MB`, `GB`, or `TB`
 suffix, each a binary multiple (`KiB`, `MiB`, `GiB`, `TiB` are accepted as the same multiples);
@@ -228,9 +235,13 @@ binding. It requires neither a token nor network access.
 or missing identity metadata is resolved and freshly cloned into a staging directory. A checkout
 without identity can be resolved only when its folder already has the canonical
 `repository--owner` name. The replacement must pass origin, object, owner, cleanliness, and
-identity validation before publication. Failed recovery leaves the original checkout in place;
-successful recovery permanently removes it. The same mode removes abandoned
-`.starsync-checkout-*` staging directories while holding the archive lock.
+identity validation before publication. Before the original checkout is moved aside to a
+`.starsync-damaged-<uuid>` backup, StarSync writes a replacement record in
+`.starsync/replacements/`, and marks it published once the fresh checkout is in place. Failed
+recovery leaves the original checkout where it was. The backup is deleted only when its record
+shows publication; after an interruption, a failed publication or a failed rollback it stays and is
+reported, because it may be the only copy. The same mode removes abandoned `.starsync-checkout-*`
+staging directories while holding the archive lock.
 
 Because forced recovery clones, it takes the same startup reserve as `sync`: after that cleanup and
 before any checkout is replaced, StarSync measures the free space on the filesystem holding the
@@ -312,6 +323,11 @@ const renames = await renameArchive({
 Supported operations are `initArchive`, `syncArchive`, `verifyArchive`, `renameArchive`,
 `normalizeArchiveDates`, and `unlockArchive`.
 
+`syncArchive` and `verifyArchive` take the free-space reserve as `minFreeSpace`, in bytes. It
+defaults to the CLI's 1GB, `0` turns it off, and a negative or fractional value returns an
+`invalid-min-free-space` usage report. `verifyArchive` applies it only when repair is requested and
+never measures on the read-only path.
+
 `initArchive` accepts `host: 'codeberg.org'` (default `'github.com'`). Pass the corresponding token
 explicitly to each authenticated operation; the API never selects tokens from the environment.
 
@@ -326,8 +342,9 @@ A release candidate requires all of the following:
 3. The offline copied-format-2 journey runs rename, verification, synchronization, and Archive
    Date normalization. The opt-in live smoke runs only against a caller-created temporary copy.
 
-The live smoke requires `STARSYNC_LIVE_SMOKE=1`, `GITHUB_TOKEN`, and an explicit temporary target.
-It rejects the configured `TARGET_PATH`.
+The live smoke requires `STARSYNC_LIVE_SMOKE=1`, `GITHUB_TOKEN`, and an explicit target below the
+system temporary directory. It works with GitHub archives only, and it rejects a target equal to the
+legacy `TARGET_PATH`; it doesn't check `TARGET_PATH_GITHUB` or `TARGET_PATH_CODEBERG`.
 
 ```sh
 bun run smoke:live -- <temporary-managed-archive>

@@ -4,6 +4,14 @@ All notable changes to this project will be documented in this file. Format foll
 
 ## [Unreleased]
 
+### Fixed
+
+- The README now matches how StarSync handles backups and credentials. A damaged-checkout backup is
+  deleted only once its replacement record shows the replacement was published, which has been
+  true since 2.5.7; the README still said recovery always removed it. It also documents
+  `verifyArchive`'s `minFreeSpace` option, the Bun `.env` file alongside Node's need for an
+  environment variable, and the live smoke's GitHub-only scope. No behaviour changes.
+
 ### Security
 
 - The repository now ignores every dotenv file Bun loads, including the `.env.development`,
