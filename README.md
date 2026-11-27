@@ -325,9 +325,9 @@ Supported operations are `initArchive`, `syncArchive`, `verifyArchive`, `renameA
 `normalizeArchiveDates`, and `unlockArchive`.
 
 `syncArchive` and `verifyArchive` take the free-space reserve as `minFreeSpace`, in bytes. It
-defaults to 1 GiB (1,073,741,824 bytes, the CLI's `1GB`), `0` turns it off, and a negative or fractional value returns an
-`invalid-min-free-space` usage report. `verifyArchive` applies it only when repair is requested and
-never measures on the read-only path.
+defaults to 1 GiB (1,073,741,824 bytes, the CLI's `1GB`), `0` turns it off, and a negative or
+fractional value returns an `invalid-min-free-space` usage report. `verifyArchive` applies it only
+when repair is requested and never measures on the read-only path.
 
 `initArchive` accepts `host: 'codeberg.org'` (default `'github.com'`). Pass the corresponding token
 explicitly to each authenticated operation; the API never selects tokens from the environment.
