@@ -16,6 +16,18 @@ All notable changes to this project will be documented in this file. Format foll
   1.0.6). Secret formats, private keys and home-directory paths still refuse. This affects
   contributors to this repository only, not installed copies of StarSync.
 
+## [2.5.13] - 2026-11-27
+
+### Security
+
+- `starsync unlock` no longer follows a linked `.starsync` directory into another archive. If an
+  archive's `.starsync` was a symbolic link or, on Windows, a junction to another archive's
+  metadata, unlock could remove that other archive's operation lock. Unlock and lock removal now
+  first check that `.starsync` is a real directory inside the selected archive and that the lock
+  is a regular file. If not, they stop with `archive-lock-not-contained`, even with `--force`,
+  and leave the lock alone. Unlocking an ordinary archive works as before, including `--force`
+  for a damaged lock file.
+
 ## [2.5.12] - 2026-11-27
 
 ### Security
