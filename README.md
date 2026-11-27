@@ -193,7 +193,10 @@ driver's `clean`, `smudge` or `process`, `core.attributesFile`, `core.sshCommand
 helper, `core.askPass`, a `url.<base>.insteadOf` rewrite, `remote.origin.uploadpack` and a
 `protocol` policy. Sync, `verify` and `rename` report such a checkout as blocked with
 `checkout-config-runs-commands`, and `verify --force` doesn't replace it. Set those in your user
-Git config instead, where they keep working, Git LFS included.
+Git config instead, where they keep working, Git LFS included. Refresh checks again before each
+step that could run one, so a setting that takes effect after its branch switch stops the merge.
+StarSync's Git commands never go into submodules: fetch, switch and merge don't recurse, and
+status reports a submodule whose recorded commit changed but doesn't read the submodule's files.
 
 On platforms that cannot represent a repository path, StarSync preserves the path in Git history
 and the index while excluding its working-tree copy through sparse checkout. Such paths do not

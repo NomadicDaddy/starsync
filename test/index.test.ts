@@ -494,6 +494,12 @@ describe('programmatic archive API', () => {
 				'core.fsmonitor=',
 				'-c',
 				`core.hooksPath=${devNull}`,
+				'-c',
+				'fetch.recurseSubmodules=false',
+				'-c',
+				'submodule.recurse=false',
+				'-c',
+				'diff.ignoreSubmodules=dirty',
 			]);
 		} finally {
 			rmSync(target, { force: true, recursive: true });

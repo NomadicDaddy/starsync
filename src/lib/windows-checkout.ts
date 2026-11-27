@@ -1,6 +1,7 @@
 import fs from 'node:fs';
 import path from 'node:path';
 
+import { requireCheckoutConfigClear } from './checkout-command-config.ts';
 import { runGit } from './git-exec.ts';
 
 const WINDOWS_INVALID_CHARACTER = /[<>:"\\|?*]/;
@@ -77,6 +78,19 @@ const writeSparseExclusions = async (checkoutPath: string, paths: string[]): Pro
 	await runGit(['config', 'core.sparseCheckout', 'true'], { cwd: checkoutPath });
 };
 
+// Writes the index's files to the working tree, which runs any filter in force, so the checkout's
+// own config is checked first.
+const readTreeIntoWorkTree = async (
+	checkoutPath: string,
+	env: NodeJS.ProcessEnv,
+): Promise<void> => {
+	await requireCheckoutConfigClear(checkoutPath);
+	await runGit([...PROTECT_NTFS_OVERRIDE, 'read-tree', '-mu', 'HEAD'], {
+		cwd: checkoutPath,
+		env,
+	});
+};
+
 /**
  * Keeps paths this platform cannot represent out of the working tree while
  * leaving them in Git history and the index.
@@ -93,10 +107,7 @@ export const excludeUnrepresentablePaths = async (
 	const unrepresentable = await listUnrepresentablePaths(checkoutPath);
 	if (unrepresentable.length === 0) return false;
 	await writeSparseExclusions(checkoutPath, unrepresentable);
-	await runGit([...PROTECT_NTFS_OVERRIDE, 'read-tree', '-mu', 'HEAD'], {
-		cwd: checkoutPath,
-		env,
-	});
+	await readTreeIntoWorkTree(checkoutPath, env);
 	return true;
 };
 
@@ -115,8 +126,5 @@ export const materializeExcludedCheckout = async (
 	env: NodeJS.ProcessEnv = {},
 ): Promise<void> => {
 	if (await excludeUnrepresentablePaths(checkoutPath, env)) return;
-	await runGit([...PROTECT_NTFS_OVERRIDE, 'read-tree', '-mu', 'HEAD'], {
-		cwd: checkoutPath,
-		env,
-	});
+	await readTreeIntoWorkTree(checkoutPath, env);
 };

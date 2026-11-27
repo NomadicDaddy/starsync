@@ -92,3 +92,20 @@ export const readCheckoutCommandConfigProblem = async (
 		return failedConfigReadProblem(err);
 	}
 };
+
+/** Thrown in place of a Git step that the checkout's own config would make run a command. */
+export class CheckoutConfigRefusal extends Error {
+	readonly code = CHECKOUT_CONFIG_RUNS_COMMANDS;
+}
+
+/**
+ * Decides again, just before one Git process that can run a filter or reach a remote, from the
+ * configuration Git reads at that moment. Each Git process reads its configuration when it
+ * starts, so a check made here covers that process. One made earlier doesn't: a switch can make a
+ * branch-conditioned include (includeIf onbranch) match, and a switch or merge can rewrite a
+ * tracked file that an include names. Throws CheckoutConfigRefusal rather than letting it run.
+ */
+export const requireCheckoutConfigClear = async (checkoutPath: string): Promise<void> => {
+	const problem = await readCheckoutCommandConfigProblem(checkoutPath);
+	if (problem !== null) throw new CheckoutConfigRefusal(problem);
+};

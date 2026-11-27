@@ -11,14 +11,21 @@ All notable changes to this project will be documented in this file. Format foll
   `clean`, `smudge` or `process`), `core.attributesFile`, `core.sshCommand`, a credential helper,
   `core.askPass`, a `url.<base>.insteadOf` rewrite, `remote.origin.uploadpack` and a `protocol`
   policy.
-  - The check covers the checkout's `.git/config`, the files it brings in through `include.path`
-    or a matching `includeIf`, and its worktree config.
-  - Such a checkout is reported as blocked, with the code `checkout-config-runs-commands` and a
-    reason naming the kind of setting but not its value. Nothing more runs there, and `verify
-    --force` leaves it for you.
-  - This closes the 2.5.5 limitation where sync could run a filter command a managed checkout
-    configured.
-  - The same settings in your user or system Git config keep working as before, Git LFS included.
+    - The check covers the checkout's `.git/config`, the files it brings in through `include.path`
+      or a matching `includeIf`, and its worktree config.
+    - Such a checkout is reported as blocked, with the code `checkout-config-runs-commands` and a
+      reason naming the kind of setting but not its value. Nothing more runs there, and
+      `verify --force` leaves it for you.
+    - This closes the 2.5.5 limitation where sync could run a filter command a managed checkout
+      configured.
+    - The same settings in your user or system Git config keep working as before, Git LFS included.
+    - Sync checks again before each step that could run such a command, so a setting that only
+      takes effect after the branch switch, such as a branch-conditioned include, stops the merge.
+- StarSync's Git commands no longer go into a checkout's submodules. A populated submodule has its
+  own Git config, which ran commands when fetch went into it, when a checkout set
+  `submodule.recurse`, and when status read its files. Status still reports a submodule whose
+  recorded commit changed, but no longer counts changes inside a submodule's own files as local
+  work. StarSync never updates a submodule's files.
 - The repository now ignores every dotenv file Bun loads, including the `.env.development`,
   `.env.production` and `.env.test` overlays, so a token placed in one can't be committed by
   accident. `.env.example` stays trackable, and a test checks each file against the ignore rules.

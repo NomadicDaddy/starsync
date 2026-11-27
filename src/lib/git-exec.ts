@@ -87,8 +87,31 @@ const NO_CHECKOUT_FSMONITOR = ['-c', 'core.fsmonitor='];
  */
 const NO_CHECKOUT_HOOKS = ['-c', `core.hooksPath=${devNull}`];
 
+/**
+ * A populated submodule has its own config, in .git/modules/<name>/config, which StarSync's check
+ * of the checkout's config can't see. Git runs commands under it when it recurses: fetch goes into
+ * each submodule whose recorded commit changed (fetch.recurseSubmodules defaults to on-demand),
+ * switch and merge do when submodule.recurse is set, and status reads each populated submodule's
+ * files to report changes inside it, running that submodule's filters. These settings keep every
+ * command in the checkout itself. Status still reports a submodule whose recorded commit moved
+ * ("dirty" ignores only changes inside the submodule's own working tree), and StarSync never
+ * updates a submodule's files, so work there is never at risk from a refresh.
+ */
+const NO_SUBMODULE_RECURSION = [
+	'-c',
+	'fetch.recurseSubmodules=false',
+	'-c',
+	'submodule.recurse=false',
+	'-c',
+	'diff.ignoreSubmodules=dirty',
+];
+
 /** The overrides every Git command StarSync runs leads with. */
-export const GIT_COMMAND_GUARDS = [...NO_CHECKOUT_FSMONITOR, ...NO_CHECKOUT_HOOKS];
+export const GIT_COMMAND_GUARDS = [
+	...NO_CHECKOUT_FSMONITOR,
+	...NO_CHECKOUT_HOOKS,
+	...NO_SUBMODULE_RECURSION,
+];
 
 /**
  * Runs a Git command asynchronously and returns stdout exactly as Git wrote it.

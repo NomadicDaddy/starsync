@@ -78,10 +78,6 @@ const createRepositoryFixture = (
 
 	runGit(['clone', origin, checkout], archive);
 	runGit(['remote', 'set-url', 'origin', cloneUrl], checkout);
-	runGit(
-		['config', '--local', `url.${pathToFileURL(origin).href}.insteadOf`, cloneUrl],
-		checkout,
-	);
 	runGit(['config', '--local', 'starsync.repository-id', String(id)], checkout);
 	runGit(['config', '--local', 'starsync.repository-slug', `owner/${repository}`], checkout);
 
@@ -203,6 +199,22 @@ describe('cross-platform release validation', () => {
 			createRepositoryFixture(root, sourceArchive, 'beta', 'beta--owner', 202),
 		];
 		cpSync(sourceArchive, copiedArchive, { recursive: true });
+		// Each clone URL goes to its local origin through a user-level rewrite, since StarSync
+		// refuses a checkout whose own config rewrites URLs. Git reads the home at each call.
+		const gitHome = path.join(root, 'git-home');
+		mkdirSync(gitHome);
+		writeFileSync(
+			path.join(gitHome, '.gitconfig'),
+			fixtures
+				.map(
+					(fixture) =>
+						`[url "${pathToFileURL(fixture.origin).href}"]\n\tinsteadOf = ${fixture.cloneUrl}\n`,
+				)
+				.join(''),
+		);
+		const savedHome = { HOME: process.env.HOME, USERPROFILE: process.env.USERPROFILE };
+		process.env.HOME = gitHome;
+		process.env.USERPROFILE = gitHome;
 
 		const resolveRepository: RepositoryResolver = async (owner, repository) => {
 			const fixture = fixtures.find(
@@ -278,6 +290,10 @@ describe('cross-platform release validation', () => {
 				owner: { id: 7, login: 'archive-owner' },
 			});
 		} finally {
+			for (const [key, value] of Object.entries(savedHome)) {
+				if (value === undefined) delete process.env[key];
+				else process.env[key] = value;
+			}
 			rmSync(root, { force: true, recursive: true });
 		}
 	}, 20_000);

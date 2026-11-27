@@ -1,6 +1,7 @@
 import type { GitRecovery } from './git-recovery.ts';
 import type { RefreshResult } from './refresh.ts';
 
+import { CheckoutConfigRefusal, requireCheckoutConfigClear } from './checkout-command-config.ts';
 import { readStatusPaths, runGit } from './git-exec.ts';
 import { withGitRecovery } from './git-recovery.ts';
 import { describeRetainedTags, fetchRemoteRefs } from './remote-fetch.ts';
@@ -13,7 +14,11 @@ const blocked = (name: string, message: string): RefreshResult => ({
 	outcome: 'blocked',
 });
 
+// A refusal from the checkout's own config is a blocked checkout with its own finding code, the
+// same one the sync scan, verify and rename report, not a failed Git operation.
 const failed = (name: string, err: unknown): RefreshResult => {
+	if (err instanceof CheckoutConfigRefusal)
+		return { ...blocked(name, err.message), code: err.code };
 	const rawMessage = err instanceof Error ? err.message : String(err);
 	const message = sanitizeMessage(rawMessage);
 	return {
@@ -33,11 +38,17 @@ const failed = (name: string, err: unknown): RefreshResult => {
  * anything else remaining is genuine local state.
  */
 const hasLocalState = async (repoPath: string): Promise<boolean> => {
-	const paths = await readStatusPaths([], { cwd: repoPath });
+	const paths = await checkedStatusPaths(repoPath);
 	if (paths.length === 0) return false;
 	if (!areAllPathsUnrepresentable(paths)) return true;
 	if (!(await excludeUnrepresentablePaths(repoPath))) return true;
-	return (await readStatusPaths([], { cwd: repoPath })).length > 0;
+	return (await checkedStatusPaths(repoPath)).length > 0;
+};
+
+// Status can run a filter, so each one is preceded by its own config check.
+const checkedStatusPaths = async (repoPath: string): Promise<string[]> => {
+	await requireCheckoutConfigClear(repoPath);
+	return readStatusPaths([], { cwd: repoPath });
 };
 
 const resolveRemoteDefault = async (
@@ -87,12 +98,16 @@ const createTrackingBranch = (
 	defaultBranch: string,
 	remoteRef: string,
 ): Promise<unknown> =>
-	withGitRecovery(repoPath, (recovery: GitRecovery) =>
-		runGit([...recovery.args, 'switch', '--create', defaultBranch, '--track', remoteRef], {
-			cwd: repoPath,
-			env: recovery.env,
-		}),
-	);
+	withGitRecovery(repoPath, async (recovery: GitRecovery) => {
+		await requireCheckoutConfigClear(repoPath);
+		await runGit(
+			[...recovery.args, 'switch', '--create', defaultBranch, '--track', remoteRef],
+			{
+				cwd: repoPath,
+				env: recovery.env,
+			},
+		);
+	});
 
 const fastForwardToRemote = (
 	repoPath: string,
@@ -100,11 +115,14 @@ const fastForwardToRemote = (
 	remoteRef: null | string,
 ): Promise<unknown> =>
 	withGitRecovery(repoPath, async (recovery: GitRecovery) => {
+		await requireCheckoutConfigClear(repoPath);
 		await runGit([...recovery.args, 'switch', defaultBranch], {
 			cwd: repoPath,
 			env: recovery.env,
 		});
 		if (remoteRef === null) return;
+		// The switch may have changed the configuration in force, so the merge is checked on its own.
+		await requireCheckoutConfigClear(repoPath);
 		await runGit([...recovery.args, 'merge', '--ff-only', remoteRef], {
 			cwd: repoPath,
 			env: recovery.env,
@@ -169,6 +187,14 @@ const withRetainedTags = (result: RefreshResult, retainedTags: string[]): Refres
 		? result
 		: { ...result, message: describeRetainedTags(retainedTags) };
 
+/**
+ * Fetches, checks for local work, and moves the checkout to the remote default branch. Every Git
+ * process here that can run a filter or reach a remote is preceded by its own check of the
+ * checkout's config as Git reads it at that moment (requireCheckoutConfigClear): the fetch, each
+ * status, any read-tree, the switch, and the merge after the switch, which therefore sees the
+ * destination branch's configuration. A refusal makes the refresh blocked with
+ * checkout-config-runs-commands, and no later step runs.
+ */
 export const refreshCheckoutOnDefaultBranch = async (
 	repoPath: string,
 	name: string,

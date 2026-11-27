@@ -5,6 +5,7 @@ import path from 'node:path';
 
 import type { RepositoryResolver } from '../src/lib/repository-resolution.ts';
 
+import { reportRefreshResult } from '../src/lib/archive-api-reporting.ts';
 import { writeArchiveConfig } from '../src/lib/archive-config.ts';
 import { inspectArchive } from '../src/lib/archive-inspection.ts';
 import { verifyCheckout } from '../src/lib/archive-verification-checkout.ts';
@@ -99,8 +100,11 @@ const refuses = async (archive: string): Promise<void> => {
 		() => false,
 		{ archiveOwnerId: 7 },
 	);
-	expect(refreshed.outcome).toBe('failed');
+	expect(refreshed).toMatchObject({ code: CHECKOUT_CONFIG_RUNS_COMMANDS, outcome: 'blocked' });
 	expect(refreshed.message).toContain('a filter command');
+	const report = reportRefreshResult(refreshed, archive);
+	expect(report.lifecycle).toBe('blocked');
+	expect(report.findings.map((finding) => finding.code)).toEqual([CHECKOUT_CONFIG_RUNS_COMMANDS]);
 };
 
 describe('checkout-owned Git config', () => {

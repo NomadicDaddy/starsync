@@ -31,6 +31,8 @@ interface RealRefreshFixture {
 	archive: string;
 	checkout: string;
 	cloneUrl: string;
+	/** The user home for StarSync's Git, whose config sends the clone URL to the local origin. */
+	gitHome: string;
 	origin: string;
 	seed: string;
 }
@@ -56,14 +58,17 @@ export const createRealRefreshFixture = (root: string): RealRefreshFixture => {
 	runRealGit(['config', 'user.email', 'starsync@example.test'], checkout);
 	runRealGit(['config', 'user.name', 'StarSync Test'], checkout);
 	runRealGit(['remote', 'set-url', 'origin', cloneUrl], checkout);
-	runRealGit(
-		['config', '--local', `url.${pathToFileURL(origin).href}.insteadOf`, cloneUrl],
-		checkout,
+	// The rewrite lives at the user level: StarSync refuses a checkout whose own config rewrites URLs.
+	const gitHome = path.join(root, 'git-home');
+	mkdirSync(gitHome);
+	writeFileSync(
+		path.join(gitHome, '.gitconfig'),
+		`[url "${pathToFileURL(origin).href}"]\n\tinsteadOf = ${cloneUrl}\n`,
 	);
 	runRealGit(['config', '--local', 'starsync.repository-id', '321'], checkout);
 	runRealGit(['config', '--local', 'starsync.repository-slug', 'example/repository'], checkout);
 
-	return { archive, checkout, cloneUrl, origin, seed };
+	return { archive, checkout, cloneUrl, gitHome, origin, seed };
 };
 
 export const addRealCommit = (
@@ -105,8 +110,10 @@ export const runRealRefresh = (
 		],
 		env: {
 			...process.env,
+			HOME: fixture.gitHome,
 			TEST_ARCHIVE_OWNER_ID: '7',
 			TEST_REPOSITORY: JSON.stringify(repository),
+			USERPROFILE: fixture.gitHome,
 		},
 		stderr: 'pipe',
 		stdin: 'ignore',
