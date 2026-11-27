@@ -237,10 +237,11 @@ without identity can be resolved only when its folder already has the canonical
 `repository--owner` name. The replacement must pass origin, object, owner, cleanliness, and
 identity validation before publication. Before the original checkout is moved aside to a
 `.starsync-damaged-<uuid>` backup, StarSync writes a replacement record in
-`.starsync/replacements/`, and marks it published once the fresh checkout is in place. Failed
-recovery leaves the original checkout where it was. The backup is deleted only when its record
-shows publication; after an interruption, a failed publication or a failed rollback it stays and is
-reported, because it may be the only copy. The same mode removes abandoned `.starsync-checkout-*`
+`.starsync/replacements/`, and marks it published once the fresh checkout is in place. If
+publication fails, StarSync moves the original back to its folder. If that move fails too, the
+original stays at its backup name, the error names that name, and the record stays pending. The
+backup is deleted only when its record shows publication; after an interruption, a failed
+publication or a failed rollback it stays and is reported, because it may be the only copy. The same mode removes abandoned `.starsync-checkout-*`
 staging directories while holding the archive lock.
 
 Because forced recovery clones, it takes the same startup reserve as `sync`: after that cleanup and
@@ -343,8 +344,10 @@ A release candidate requires all of the following:
    Date normalization. The opt-in live smoke runs only against a caller-created temporary copy.
 
 The live smoke requires `STARSYNC_LIVE_SMOKE=1`, `GITHUB_TOKEN`, and an explicit target below the
-system temporary directory. It works with GitHub archives only, and it rejects a target equal to the
-legacy `TARGET_PATH`; it doesn't check `TARGET_PATH_GITHUB` or `TARGET_PATH_CODEBERG`.
+system temporary directory. Its supported workflow is a temporary copy of a GitHub archive: it reads
+only `GITHUB_TOKEN`, while the operations it runs take the host from the copied archive's metadata,
+and it doesn't reject other hosts itself. It refuses a target equal to the legacy `TARGET_PATH`; it
+doesn't check `TARGET_PATH_GITHUB` or `TARGET_PATH_CODEBERG`.
 
 ```sh
 bun run smoke:live -- <temporary-managed-archive>
