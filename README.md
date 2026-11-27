@@ -84,8 +84,8 @@ GITHUB_TOKEN=ghp_your_token_here npx starsync sync D:/archives/stars
 
 When StarSync runs under Bun, for example `bunx --bun starsync` or `bun run start` in a checkout,
 Bun also loads a `.env` file from the working directory, so a `GITHUB_TOKEN=` or `CODEBERG_TOKEN=`
-line there is enough. Keep that file out of version control. Node doesn't load `.env`, so with
-`npx starsync` or another Node launch the token must be in the shell or process environment.
+line there is enough. Keep that file out of version control. `npx starsync` runs under Node, which
+doesn't load `.env` automatically, so there the token must be in the shell or process environment.
 
 Set `TARGET_PATH_GITHUB` and `TARGET_PATH_CODEBERG` to keep separate default archive paths:
 
@@ -324,7 +324,7 @@ Supported operations are `initArchive`, `syncArchive`, `verifyArchive`, `renameA
 `normalizeArchiveDates`, and `unlockArchive`.
 
 `syncArchive` and `verifyArchive` take the free-space reserve as `minFreeSpace`, in bytes. It
-defaults to the CLI's 1GB, `0` turns it off, and a negative or fractional value returns an
+defaults to 1 GiB (1,073,741,824 bytes, the CLI's `1GB`), `0` turns it off, and a negative or fractional value returns an
 `invalid-min-free-space` usage report. `verifyArchive` applies it only when repair is requested and
 never measures on the read-only path.
 
