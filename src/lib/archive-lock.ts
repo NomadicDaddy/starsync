@@ -4,6 +4,7 @@ import path from 'node:path';
 import type { ArchiveLockMetadata, ArchiveLockRuntime } from './archive-lock-metadata.ts';
 import type { Subcommand } from './cli-utils.ts';
 
+import { lockContainmentFailure } from './archive-lock-containment.ts';
 import {
 	createArchiveLockRuntime,
 	describeArchiveLock,
@@ -52,6 +53,8 @@ const getArchiveLockPath = (targetPath: string): string =>
 	path.join(path.resolve(targetPath), '.starsync', ARCHIVE_LOCK_FILENAME);
 
 export const readArchiveLock = (targetPath: string): ArchiveLockSnapshot | null => {
+	const refused = lockContainmentFailure(targetPath, ARCHIVE_LOCK_FILENAME);
+	if (refused) throw new Error(refused.message);
 	try {
 		const lockPath = getArchiveLockPath(targetPath);
 		const stats = fs.lstatSync(lockPath);
@@ -120,6 +123,8 @@ export const removeArchiveLock = (
 	expectedRaw: string,
 	cleanupMetadataDirectory: boolean,
 ): ArchiveLockRemoval => {
+	const refused = lockContainmentFailure(targetPath, ARCHIVE_LOCK_FILENAME);
+	if (refused) return refused;
 	const lockPath = getArchiveLockPath(targetPath);
 	let currentRaw: string;
 	try {
@@ -140,6 +145,9 @@ export const removeArchiveLock = (
 			ok: false,
 		};
 	}
+	// Revalidated: the metadata directory could have been swapped for a link since the reread.
+	const moved = lockContainmentFailure(targetPath, ARCHIVE_LOCK_FILENAME);
+	if (moved) return moved;
 	try {
 		fs.unlinkSync(lockPath);
 		if (cleanupMetadataDirectory) {

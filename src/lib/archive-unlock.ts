@@ -4,7 +4,9 @@ import path from 'node:path';
 import type { ArchiveLockRuntime } from './archive-lock.ts';
 import type { CommandReport, Finding } from './reporting.ts';
 
+import { lockContainmentFailure } from './archive-lock-containment.ts';
 import {
+	ARCHIVE_LOCK_FILENAME,
 	createArchiveLockRuntime,
 	describeArchiveLock,
 	readArchiveLock,
@@ -41,19 +43,12 @@ const forceRequiredReport = (targetPath: string, message: string): CommandReport
 		),
 	);
 
-export const unlockArchiveWithRuntime = (
-	options: UnlockArchiveOptions,
-	runtime: ArchiveLockRuntime,
-): CommandReport => {
-	const trimmedTarget = options.targetPath.trim();
-	if (!trimmedTarget) {
-		return unlockReport(
-			null,
-			2,
-			createFinding('error', 'invalid-target', 'targetPath must be a non-empty string.'),
-		);
-	}
-	const targetPath = path.resolve(trimmedTarget);
+/**
+ * The report that stops unlock before the lock is read, or null to go on: the target must be an
+ * existing directory, and its lock must be contained in it. The containment check applies whatever
+ * --force says, since a linked .starsync would lead unlock into another archive.
+ */
+const targetRefusal = (targetPath: string): CommandReport | null => {
 	try {
 		if (!fs.statSync(targetPath).isDirectory()) throw new Error('Path is not a directory.');
 	} catch {
@@ -67,6 +62,27 @@ export const unlockArchiveWithRuntime = (
 			),
 		);
 	}
+	const refused = lockContainmentFailure(targetPath, ARCHIVE_LOCK_FILENAME);
+	return refused
+		? unlockReport(targetPath, 1, createFinding('error', refused.code, refused.message))
+		: null;
+};
+
+export const unlockArchiveWithRuntime = (
+	options: UnlockArchiveOptions,
+	runtime: ArchiveLockRuntime,
+): CommandReport => {
+	const trimmedTarget = options.targetPath.trim();
+	if (!trimmedTarget) {
+		return unlockReport(
+			null,
+			2,
+			createFinding('error', 'invalid-target', 'targetPath must be a non-empty string.'),
+		);
+	}
+	const targetPath = path.resolve(trimmedTarget);
+	const refusal = targetRefusal(targetPath);
+	if (refusal) return refusal;
 
 	let snapshot;
 	try {
