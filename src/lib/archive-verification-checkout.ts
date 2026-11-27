@@ -4,8 +4,10 @@ import type { CheckoutReport, Finding } from './reporting.ts';
 import { type ArchiveEntry, entryGitRefusal } from './archive-inspection.ts';
 import {
 	canonicalCheckoutName,
+	proposedCheckoutName,
 	REPOSITORY_ID_KEY,
 	REPOSITORY_SLUG_KEY,
+	shownFromOriginSlug,
 } from './checkout-identity.ts';
 import { readStatusPaths, runGit } from './git-exec.ts';
 import { createFinding } from './reporting.ts';
@@ -209,7 +211,7 @@ const recordIdentity = (rawId: string, rawSlug: string, state: VerificationState
 		addBlockedFinding(
 			state,
 			'identity-origin-mismatch',
-			`Identity slug ${rawSlug} does not match origin ${originSlug.owner}/${originSlug.repository}.`,
+			`Identity slug ${rawSlug} does not match origin ${shownFromOriginSlug(originSlug)}.`,
 		);
 	}
 };
@@ -233,20 +235,14 @@ const verifyIdentity = async (entry: ArchiveEntry, state: VerificationState): Pr
 };
 
 const getPendingRename = (entry: ArchiveEntry, state: VerificationState): boolean => {
-	const source = state.repositorySlug ?? state.originSlug;
-	const proposedName =
-		typeof source === 'string'
-			? canonicalCheckoutName(source)
-			: source
-				? `${source.repository}--${source.owner}`
-				: null;
-	const pendingRename = proposedName !== null && proposedName !== entry.name;
+	const proposed = proposedCheckoutName(state.repositorySlug ?? state.originSlug);
+	const pendingRename = proposed !== null && proposed.name !== entry.name;
 	if (pendingRename) {
 		state.findings.push(
 			createFinding(
 				'warning',
 				'pending-rename',
-				`Checkout folder should be named ${proposedName}.`,
+				`Checkout folder should be named ${proposed.shown}.`,
 			),
 		);
 	}

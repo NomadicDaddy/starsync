@@ -404,10 +404,51 @@ describe('origin diagnostics', () => {
 		expect(formatOriginForDiagnostic(`git@github.com:owner/repo.git?state=${generic}`)).toBe(
 			'git@github.com:owner/repo.git',
 		);
-		// An HTTPS origin that doesn't parse can't be split safely, so none of it is printed.
-		expect(formatOriginForDiagnostic(`https://[${generic}/owner/repo.git`)).toBe(
-			UNREADABLE_ORIGIN,
+		// SSH forms keep host and path; only the conventional git user is shown.
+		expect(formatOriginForDiagnostic(`alice:${named}@github.com:owner/repo.git`)).toBe(
+			'github.com:owner/repo.git',
 		);
+		expect(formatOriginForDiagnostic(`ssh://alice:${named}@github.com/owner/repo.git`)).toBe(
+			'ssh://github.com/owner/repo.git',
+		);
+		expect(formatOriginForDiagnostic('ssh://git@github.com:22/owner/repo.git')).toBe(
+			'ssh://git@github.com:22/owner/repo.git',
+		);
+		// Without safe parts to show, nothing of the origin is printed: an HTTPS origin that doesn't
+		// parse, a path with an escape or other characters, and text that is no origin form at all.
+		for (const unsafe of [
+			`https://[${generic}/owner/repo.git`,
+			`https://github.com/owner/${generic}%3Dx`,
+			`git@github.com:owner/repo.git;${generic}`,
+			`not an origin ${generic}`,
+			`/srv/git/${generic}.git`,
+		])
+			expect(formatOriginForDiagnostic(unsafe)).toBe(UNREADABLE_ORIGIN);
+	});
+
+	test('identity-origin-mismatch and pending-rename keep an SCP origin suffix out', async () => {
+		// The SCP-form parser keeps "repo.git?state=…" as the repository part, so these findings
+		// print text derived from the origin rather than the origin itself.
+		const root = archive();
+		const origin = (name: string) => `git@github.com:owner/${name}.git?state=${generic}`;
+		checkout(root, 'stored--owner', origin('stored'));
+		const stored = path.join(root, 'stored--owner');
+		git(stored, ['config', 'starsync.repository-id', '41']);
+		git(stored, ['config', 'starsync.repository-slug', 'owner/stored']);
+		checkout(root, 'bare--owner', origin('bare'));
+		const report = await verifyArchive({ targetPath: root });
+		const findings = report.checkouts.flatMap((entry) => entry.findings);
+		const codes = findings.map((finding) => finding.code);
+		expect(codes).toContain('identity-origin-mismatch');
+		expect(codes).toContain('pending-rename');
+		for (const output of [
+			JSON.stringify(report),
+			cli(['verify', root]),
+			cli(['verify', '--json', root]),
+		]) {
+			expect(output).not.toContain(generic);
+			expect(output).toContain(UNREADABLE_ORIGIN);
+		}
 	});
 
 	test('verify keeps query values out of the report and both CLI modes, with context kept', async () => {
