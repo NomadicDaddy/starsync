@@ -22,11 +22,13 @@ All notable changes to this project will be documented in this file. Format foll
 
 - `starsync unlock` no longer follows a linked `.starsync` directory into another archive. If an
   archive's `.starsync` was a symbolic link or, on Windows, a junction to another archive's
-  metadata, unlock could remove that other archive's operation lock. Unlock and lock removal now
-  first check that `.starsync` is a real directory inside the selected archive and that the lock
-  is a regular file. If not, they stop with `archive-lock-not-contained`, even with `--force`,
-  and leave the lock alone. Unlocking an ordinary archive works as before, including `--force`
-  for a damaged lock file.
+  metadata, unlock could remove that other archive's operation lock. Creating, reading and
+  removing the lock now first check that `.starsync` is a real directory inside the selected
+  archive and that the lock is a regular file. If not, the command stops with
+  `archive-lock-not-contained`, even `unlock --force`, and creates, reads or removes nothing in
+  the other archive. The check runs just before each step; it can't stop a `.starsync` that
+  another process swaps for a link in the moment between the check and that step. Unlocking an
+  ordinary archive works as before, including `--force` for a damaged lock file.
 
 ## [2.5.12] - 2026-11-27
 

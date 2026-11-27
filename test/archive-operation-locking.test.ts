@@ -197,9 +197,26 @@ describe('archive operation locking', () => {
 			expect(readFileSync(archiveLockPath(other), 'utf8')).toBe(before);
 		}
 		// Acquisition through the link is refused too, and the other archive's own unlock works.
-		expect(acquireArchiveLock(selected, 'verify', stale).ok).toBe(false);
+		const through = acquireArchiveLock(selected, 'verify', stale);
+		expect(through.ok ? null : through.code).toBe('archive-lock-not-contained');
 		expect(readFileSync(archiveLockPath(other), 'utf8')).toBe(before);
 		expect(unlockArchiveWithRuntime({ targetPath: other }, stale).exitCode).toBe(0);
+		expect(existsSync(archiveLockPath(other))).toBe(false);
+	});
+
+	test('acquisition never creates a lock through a linked .starsync', () => {
+		// Archive "other" is unlocked, so a create through the link would succeed if it were tried.
+		const other = createTarget('lock-other-unlocked');
+		mkdirSync(path.join(other, '.starsync'));
+		writeFileSync(path.join(other, '.starsync', 'marker.txt'), 'other archive', 'utf8');
+		const selected = createTarget('lock-linked-create');
+		const linkType = process.platform === 'win32' ? 'junction' : 'dir';
+		symlinkSync(path.join(other, '.starsync'), path.join(selected, '.starsync'), linkType);
+
+		const runtime = createRuntime('same-host', 414, () => 'alive');
+		const acquisition = acquireArchiveLock(selected, 'sync', runtime);
+		expect(acquisition.ok ? null : acquisition.code).toBe('archive-lock-not-contained');
+		expect(readdirSync(path.join(other, '.starsync'))).toEqual(['marker.txt']);
 		expect(existsSync(archiveLockPath(other))).toBe(false);
 	});
 

@@ -54,11 +54,15 @@ const inspect = (
 };
 
 /**
- * Whether the archive's operation lock may be read or removed in place: .starsync must be a real
- * directory directly under the archive root, by its resolved path as well as by its entry, and the
- * lock entry, when present, a regular file. Checked before every lock read, revalidation and
- * removal; without it, unlock follows a linked .starsync into another archive and removes that
- * archive's lock. Null when the lock may be used.
+ * Whether the archive's operation lock may be created, read or removed in place: .starsync must be
+ * a real directory directly under the archive root, by its resolved path as well as by its entry,
+ * and the lock entry, when present, a regular file. Checked immediately before every lock create,
+ * read, revalidation and removal; without it, unlock follows a linked .starsync into another
+ * archive and removes that archive's lock. Null when the lock may be used.
+ *
+ * This is a check made just before each filesystem call, not a handle the call is bound to: Node
+ * has no directory-relative open on Windows, so a .starsync replaced between the check and the
+ * call is not caught. Doing that needs concurrent write access to the archive root itself.
  */
 export const lockContainmentFailure = (
 	targetPath: string,

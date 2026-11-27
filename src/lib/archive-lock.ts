@@ -184,27 +184,14 @@ export const acquireArchiveLock = (
 				ok: false,
 			};
 		}
-		try {
-			const stats = fs.lstatSync(metadataDirectory);
-			if (!stats.isDirectory() || stats.isSymbolicLink()) {
-				return {
-					code: 'archive-lock-create-failed',
-					message: 'Archive metadata path must be a real directory, not a file or link.',
-					ok: false,
-				};
-			}
-		} catch (err) {
-			return {
-				code: 'archive-lock-create-failed',
-				message: `Cannot inspect archive lock directory: ${getErrorMessage(err)}`,
-				ok: false,
-			};
-		}
 	}
 
 	let cleanupMetadataDirectory = metadataDirectoryCreated;
 	let reclaimed: ArchiveLockMetadata | null = null;
 	for (let attempt = 0; attempt < 4; attempt++) {
+		// Checked before every create, so a lock is never created through a linked .starsync.
+		const refused = lockContainmentFailure(resolvedTarget, ARCHIVE_LOCK_FILENAME);
+		if (refused) return refused;
 		try {
 			const created = createLockFile(lockPath, command, runtime);
 			return {
