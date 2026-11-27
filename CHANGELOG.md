@@ -33,9 +33,10 @@ All notable changes to this project will be documented in this file. Format foll
   `objects/info/alternates` file, used to pass the integrity check, because Git checks every store
   that file names. Its history wasn't held in the archive, and moving the archive or losing the
   other store would leave it unreadable. StarSync now blocks such a checkout before any Git command
-  runs in it, with a reason naming the borrowed object store. That applies to `sync`, `rename` and
-  `verify` alike, and a forced repair never replaces it. Ordinary self-contained checkouts are
-  unchanged.
+  runs in it, with a reason naming the borrowed object store, and does the same when the
+  checkout's `.git/objects` or `objects/info` is a link or a file instead of a real directory. That
+  applies to `sync`, `rename` and `verify` alike, and a forced repair never replaces it. Ordinary
+  self-contained checkouts are unchanged.
 
 ## [2.5.13] - 2026-11-27
 
