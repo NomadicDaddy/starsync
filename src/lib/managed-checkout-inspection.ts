@@ -45,22 +45,45 @@ const canonicalPath = (target: string): string => fs.realpathSync.native(target)
 const lstatIfPresent = (entryPath: string): fs.Stats | undefined =>
 	fs.lstatSync(entryPath, { throwIfNoEntry: false });
 
+const isPlainDirectory = (entry: fs.Stats): boolean =>
+	entry.isDirectory() && !entry.isSymbolicLink();
+
+/**
+ * Why the checkout's object store may not be its own, or null. Each component of
+ * .git/objects/info that exists must be a real directory, so the objects are in this checkout's
+ * .git and a missing alternates entry really is missing. An alternates entry borrows objects from
+ * another store: Git reads every store it names, and fsck --full checks them too, so such a
+ * checkout would pass verification with history the archive doesn't hold.
+ */
+const objectStoreProblem = (gitDirectory: string): null | string => {
+	const objectsPath = path.join(gitDirectory, 'objects');
+	const objects = lstatIfPresent(objectsPath);
+	if (objects === undefined) return null;
+	if (!isPlainDirectory(objects)) {
+		return 'Its .git/objects is a file or link, so its objects may be held outside the checkout.';
+	}
+	const infoPath = path.join(objectsPath, 'info');
+	const info = lstatIfPresent(infoPath);
+	if (info === undefined) return null;
+	if (!isPlainDirectory(info)) {
+		return 'Its .git/objects/info is a file or link, so Git could read object stores the archive does not hold.';
+	}
+	if (lstatIfPresent(path.join(infoPath, 'alternates')) !== undefined) {
+		return 'Its Git metadata borrows objects from another object store (objects/info/alternates), so its history is not held in the archive.';
+	}
+	return null;
+};
+
 const gitMetadataProblem = (checkoutPath: string): null | string => {
 	const gitEntry = lstatIfPresent(path.join(checkoutPath, '.git'));
 	if (gitEntry === undefined) return null;
-	if (gitEntry.isSymbolicLink() || !gitEntry.isDirectory()) {
+	if (!isPlainDirectory(gitEntry)) {
 		return 'Its .git entry is a file or link, which can point Git at metadata outside the checkout.';
 	}
 	if (lstatIfPresent(path.join(checkoutPath, '.git', 'commondir')) !== undefined) {
 		return 'Its Git metadata names a common directory, which can point Git outside the checkout.';
 	}
-	// Git reads objects from every store this file names, and fsck --full checks them too, so a
-	// checkout that borrows objects would pass verification with history the archive doesn't hold.
-	const alternates = path.join(checkoutPath, '.git', 'objects', 'info', 'alternates');
-	if (lstatIfPresent(alternates) !== undefined) {
-		return 'Its Git metadata borrows objects from another object store (objects/info/alternates), so its history is not held in the archive.';
-	}
-	return null;
+	return objectStoreProblem(path.join(checkoutPath, '.git'));
 };
 
 /**

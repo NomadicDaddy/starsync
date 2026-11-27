@@ -216,18 +216,24 @@ describe('checkout boundary', () => {
 		);
 	});
 
-	test.skipIf(process.platform === 'win32')(
-		'an alternates entry that cannot be inspected is unconfirmed, not clean',
-		() => {
-			const { archive } = fixture();
-			// objects/info as a file makes looking up objects/info/alternates fail with ENOTDIR,
-			// which is neither present nor absent. (Windows reports that lookup as plain absence.)
-			const info = path.join(archive, 'real', '.git', 'objects', 'info');
-			rmSync(info, { force: true, recursive: true });
-			writeFileSync(info, 'not a directory\n');
-			expect(checkoutBoundaryProblem(archive, 'real')).toContain('Cannot confirm');
-		},
-	);
+	test('a linked or non-directory object store is refused, never read as clean', () => {
+		const { archive, outside } = fixture();
+		const objects = path.join(archive, 'real', '.git', 'objects');
+		// objects/info as a file: a lookup through it can read as absent (Windows) or fail
+		// (ENOTDIR elsewhere), so neither may pass as "no alternates".
+		const info = path.join(objects, 'info');
+		rmSync(info, { force: true, recursive: true });
+		writeFileSync(info, 'not a directory\n');
+		expect(checkoutBoundaryProblem(archive, 'real')).toContain(
+			'objects/info is a file or link',
+		);
+		// objects as a junction to another repository's store: no alternates file is involved.
+		rmSync(objects, { force: true, recursive: true });
+		symlinkSync(path.join(outside, '.git', 'objects'), objects, 'junction');
+		expect(checkoutBoundaryProblem(archive, 'real')).toContain(
+			'.git/objects is a file or link',
+		);
+	});
 
 	test('sync lists a linked name as occupied and blocks it', async () => {
 		const { archive, outside } = fixture();
