@@ -12,10 +12,28 @@ import { refreshCheckoutOnDefaultBranch } from '../src/lib/default-branch-refres
 import { parsePorcelainStatusPaths, readStatusPaths } from '../src/lib/git-exec.ts';
 import { isLfsSmudgeFailure } from '../src/lib/git-recovery.ts';
 import { classifyTagClobberFailure, describeRetainedTags } from '../src/lib/remote-fetch.ts';
-import { materializeExcludedCheckout } from '../src/lib/windows-checkout.ts';
+import {
+	isUnrepresentablePathFailure,
+	materializeExcludedCheckout,
+} from '../src/lib/windows-checkout.ts';
 
 /** Reports as skipped, not passed, on platforms that can represent every path. */
 const windowsOnly = test.skipIf(process.platform !== 'win32');
+
+windowsOnly('a merge refusal counts as unrepresentable only when every path it names is', () => {
+	const refusal = (paths: string[]): Error =>
+		new Error(
+			`error: Your local changes to the following files would be overwritten by merge:\n${paths
+				.map((filePath) => `\t${filePath}\n`)
+				.join('')}Please commit your changes or stash them before you merge.\nAborting\n`,
+		);
+	expect(isUnrepresentablePathFailure(refusal(['screens/localhost:5287.png']))).toBe(true);
+	expect(isUnrepresentablePathFailure(refusal(['docs/trailing space ']))).toBe(true);
+	expect(isUnrepresentablePathFailure(refusal(['README.md']))).toBe(false);
+	expect(isUnrepresentablePathFailure(refusal(['screens/localhost:5287.png', 'README.md']))).toBe(
+		false,
+	);
+});
 
 const runGit = (args: string[], cwd: string): string => {
 	const result = Bun.spawnSync({

@@ -13,7 +13,7 @@ import {
 } from './checkout-identity.ts';
 import { publishReplacement } from './checkout-replacement.ts';
 import { sameFilesystemEntry } from './filesystem-identity.ts';
-import { isTransientGitError, runGit } from './git-exec.ts';
+import { isTransientGitError, runGit, STATUS_IGNORES_SUBMODULE_FILES } from './git-exec.ts';
 import {
 	DAMAGED_CHECKOUT_PREFIX,
 	isOwnedStagingCheckoutName,
@@ -170,7 +170,9 @@ const validateStagedCheckout = async (
 		);
 	}
 	await runGit(['fsck', '--full'], { cwd: stagingPath });
-	const status = await runGit(['status', '--porcelain'], { cwd: stagingPath });
+	const status = await runGit(['status', '--porcelain', STATUS_IGNORES_SUBMODULE_FILES], {
+		cwd: stagingPath,
+	});
 	if (status) throw new Error('Staged checkout contains local changes after cloning.');
 	await writeCheckoutIdentity(stagingPath, {
 		repositoryId: repository.repositoryId,

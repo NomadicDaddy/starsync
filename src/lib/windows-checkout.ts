@@ -111,12 +111,31 @@ export const excludeUnrepresentablePaths = async (
 	return true;
 };
 
-/** True when Git refused an operation because a path is unrepresentable here. */
+/**
+ * The paths a merge or checkout refused to overwrite, as Git lists them: one per line, each
+ * indented by a tab, after "would be overwritten by …:". Trailing spaces are part of a path.
+ */
+const overwriteRefusalPaths = (message: string): string[] => {
+	const listing = /would be overwritten by (?:checkout|merge):\r?\n((?:\t[^\n]*\n?)+)/i.exec(
+		message,
+	);
+	return (listing?.[1] ?? '')
+		.split('\n')
+		.filter((line) => line.startsWith('\t'))
+		.map((line) => line.slice(1).replace(/\r$/, ''));
+};
+
+/**
+ * True when Git refused an operation because a path is unrepresentable here: an invalid path, or
+ * a merge refusing to overwrite only paths this platform can't represent, which happens after a
+ * quiet switch leaves an excluded path's index entry for the merge to find.
+ */
 export const isUnrepresentablePathFailure = (err: unknown): boolean => {
 	const message = err instanceof Error ? err.message : String(err);
 	return (
 		process.platform === 'win32' &&
-		/invalid path|unable to checkout working tree|unable to create file/i.test(message)
+		(/invalid path|unable to checkout working tree|unable to create file/i.test(message) ||
+			areAllPathsUnrepresentable(overwriteRefusalPaths(message)))
 	);
 };
 

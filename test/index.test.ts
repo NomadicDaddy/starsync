@@ -34,7 +34,11 @@ import {
 	stripQuotes,
 } from '../src/lib/cli-utils.ts';
 import { checkFreeSpace, measureAvailableSpace } from '../src/lib/free-space.ts';
-import { GIT_COMMAND_GUARDS, readStatusPaths } from '../src/lib/git-exec.ts';
+import {
+	GIT_COMMAND_GUARDS,
+	readStatusPaths,
+	STATUS_IGNORES_SUBMODULE_FILES,
+} from '../src/lib/git-exec.ts';
 import { SYNC_HELP_TEXT } from '../src/lib/help-text.ts';
 import { processRepository } from '../src/lib/refresh-existing.ts';
 import { createCommandReport, createCommandReporter, createFinding } from '../src/lib/reporting.ts';
@@ -87,6 +91,18 @@ const gitArgs = (args: string[]): string[] =>
 	GIT_COMMAND_GUARDS.every((arg, index) => args[index] === arg)
 		? args.slice(GIT_COMMAND_GUARDS.length)
 		: args;
+
+/**
+ * Every status passes the explicit submodule option, which outranks a checkout's own
+ * submodule.<name>.ignore, and every switch is quiet, which skips its local-changes report: so
+ * neither reads a populated submodule's files.
+ */
+const expectSubmoduleSafeArguments = (commands: string[][]): void => {
+	for (const command of commands) {
+		if (command.includes('status')) expect(command).toContain(STATUS_IGNORES_SUBMODULE_FILES);
+		if (command.includes('switch')) expect(command).toContain('--quiet');
+	}
+};
 
 const mockExecFile = mock(
 	(
@@ -473,6 +489,7 @@ describe('programmatic archive API', () => {
 				[
 					...GIT_COMMAND_GUARDS,
 					'switch',
+					'--quiet',
 					'--create',
 					'trunk',
 					'--track',
@@ -489,6 +506,7 @@ describe('programmatic archive API', () => {
 			for (const call of gitCalls) {
 				expect(call[1].slice(0, GIT_COMMAND_GUARDS.length)).toEqual(GIT_COMMAND_GUARDS);
 			}
+			expectSubmoduleSafeArguments(gitCalls.map((call) => gitArgs(call[1])));
 			expect(GIT_COMMAND_GUARDS).toEqual([
 				'-c',
 				'core.fsmonitor=',
@@ -559,6 +577,7 @@ describe('programmatic archive API', () => {
 				(call) => call[0] === 'git',
 			);
 			expect(gitCalls.some((call) => gitArgs(call[1]).includes('status'))).toBe(true);
+			expectSubmoduleSafeArguments(gitCalls.map((call) => gitArgs(call[1])));
 			for (const call of gitCalls) {
 				expect(call[1].slice(0, GIT_COMMAND_GUARDS.length)).toEqual(GIT_COMMAND_GUARDS);
 			}

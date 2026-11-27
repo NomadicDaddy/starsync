@@ -101,7 +101,15 @@ const createTrackingBranch = (
 	withGitRecovery(repoPath, async (recovery: GitRecovery) => {
 		await requireCheckoutConfigClear(repoPath);
 		await runGit(
-			[...recovery.args, 'switch', '--create', defaultBranch, '--track', remoteRef],
+			[
+				...recovery.args,
+				'switch',
+				'--quiet',
+				'--create',
+				defaultBranch,
+				'--track',
+				remoteRef,
+			],
 			{
 				cwd: repoPath,
 				env: recovery.env,
@@ -116,7 +124,8 @@ const fastForwardToRemote = (
 ): Promise<unknown> =>
 	withGitRecovery(repoPath, async (recovery: GitRecovery) => {
 		await requireCheckoutConfigClear(repoPath);
-		await runGit([...recovery.args, 'switch', defaultBranch], {
+		// --quiet also skips switch's local-changes report, which would read submodule files.
+		await runGit([...recovery.args, 'switch', '--quiet', defaultBranch], {
 			cwd: repoPath,
 			env: recovery.env,
 		});

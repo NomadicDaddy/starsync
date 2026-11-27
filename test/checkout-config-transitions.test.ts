@@ -8,7 +8,7 @@ import {
 	readCheckoutCommandConfigProblem,
 } from '../src/lib/checkout-command-config.ts';
 import { refreshCheckoutOnDefaultBranch } from '../src/lib/default-branch-refresh.ts';
-import { GIT_COMMAND_GUARDS } from '../src/lib/git-exec.ts';
+import { GIT_COMMAND_GUARDS, STATUS_IGNORES_SUBMODULE_FILES } from '../src/lib/git-exec.ts';
 
 // Every setting below names a program that doesn't exist, so nothing could run even where a call
 // lets the setting through: the unguarded control runs show Git trying it by reporting its name.
@@ -123,16 +123,52 @@ describe('Git command guards keep every command out of a populated submodule', (
 			'filter.inert.clean',
 			INERT,
 		]);
+		// The checkout's own per-submodule policy outranks diff.ignoreSubmodules from the guards.
+		git(checkout, ['config', 'submodule.sub.ignore', 'none']);
+		const file = path.join(checkout, 'sub', 'f.txt');
+		const status = ['status', '--porcelain', '-z'];
+
+		// StarSync's status, as readStatusPaths runs it: guards plus the explicit option.
+		utimesSync(file, new Date('2020-01-01'), new Date('2020-01-01'));
+		const production = run(checkout, [
+			...GIT_COMMAND_GUARDS,
+			...status,
+			STATUS_IGNORES_SUBMODULE_FILES,
+		]);
+		expect(production.exitCode).toBe(0);
+		expect(production.stderr).not.toContain(INERT);
+
+		// The controls: the guards alone, and no guards, both read the stat-dirty file through the
+		// submodule's filter.
+		utimesSync(file, new Date('2019-01-01'), new Date('2019-01-01'));
+		expect(run(checkout, [...GIT_COMMAND_GUARDS, ...status]).stderr).toContain(INERT);
+		utimesSync(file, new Date('2018-01-01'), new Date('2018-01-01'));
+		expect(run(checkout, status).stderr).toContain(INERT);
+	});
+
+	test("a quiet switch skips the local-changes report that would read a submodule's files", () => {
+		const { checkout, subGitDir } = superprojectWithSubmodule();
+		writeFileSync(path.join(subGitDir, 'info', 'attributes'), '* filter=inert\n');
+		git(checkout, [
+			'config',
+			'--file',
+			path.join(subGitDir, 'config'),
+			'filter.inert.clean',
+			INERT,
+		]);
+		git(checkout, ['config', 'submodule.sub.ignore', 'none']);
+		git(checkout, ['branch', 'other']);
 		const file = path.join(checkout, 'sub', 'f.txt');
 
+		// StarSync's switch, as default-branch-refresh runs it.
 		utimesSync(file, new Date('2020-01-01'), new Date('2020-01-01'));
-		const guarded = run(checkout, [...GIT_COMMAND_GUARDS, 'status', '--porcelain', '-z']);
-		expect(guarded.exitCode).toBe(0);
-		expect(guarded.stderr).not.toContain(INERT);
+		const production = run(checkout, [...GIT_COMMAND_GUARDS, 'switch', '--quiet', 'other']);
+		expect(production.exitCode).toBe(0);
+		expect(production.stderr).not.toContain(INERT);
 
-		// The control: unguarded, status reads the stat-dirty file through the submodule's filter.
+		// The control: the same switch without --quiet reports local changes through the filter.
 		utimesSync(file, new Date('2019-01-01'), new Date('2019-01-01'));
-		expect(run(checkout, ['status', '--porcelain', '-z']).stderr).toContain(INERT);
+		expect(run(checkout, [...GIT_COMMAND_GUARDS, 'switch', 'main']).stderr).toContain(INERT);
 	});
 
 	test('fetch never recurses into a submodule, so its upload-pack setting is never used', () => {
