@@ -24,6 +24,19 @@ All notable changes to this project will be documented in this file. Format foll
   provider error, used to appear in its usage messages, its final error line and its JSON
   report. This affects contributors to this repository only, not installed copies of StarSync.
 
+## [2.5.14] - 2026-11-27
+
+### Security
+
+- `starsync verify` no longer reports a checkout as intact when it borrows its history from
+  another Git object store. A checkout made with `git clone --shared`, or with a hand-written
+  `objects/info/alternates` file, used to pass the integrity check, because Git checks every store
+  that file names. Its history wasn't held in the archive, and moving the archive or losing the
+  other store would leave it unreadable. StarSync now blocks such a checkout before any Git command
+  runs in it, with a reason naming the borrowed object store. That applies to `sync`, `rename` and
+  `verify` alike, and a forced repair never replaces it. Ordinary self-contained checkouts are
+  unchanged.
+
 ## [2.5.13] - 2026-11-27
 
 ### Security
