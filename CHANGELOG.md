@@ -15,8 +15,9 @@ All notable changes to this project will be documented in this file. Format foll
   matches the private pattern file now prints a warning instead of refusing the commit (smokestack
   1.0.6). Secret formats, private keys and home-directory paths still refuse. This affects
   contributors to this repository only, not installed copies of StarSync.
-- The commit-time leak guard is updated to smokestack 1.0.8. Its self-test now reports a missing,
-  empty or partial private pattern file as a failure, where it used to stop without saying why.
+- The commit-time leak guard is updated to smokestack 1.0.8. Its self-test now fails when one of
+  its check workers leaves no output, or its failure count is missing, empty or unreadable, where
+  it used to stop without saying why.
   This affects contributors to this repository only, not installed copies of StarSync.
 - The maintainer live smoke check (`bun run smoke:live`) now redacts credentials from everything
   it prints, the same way the `starsync` command does. A token inside a target path, or in a
