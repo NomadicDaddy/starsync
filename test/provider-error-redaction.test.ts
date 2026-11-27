@@ -1,7 +1,8 @@
 import { afterEach, describe, expect, spyOn, test } from 'bun:test';
-import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
+import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
+import { pathToFileURL } from 'node:url';
 
 import {
 	initArchive,
@@ -124,6 +125,49 @@ describe('GitHub adapter error boundary', () => {
 		const output = captureStreams(() => createCommandReporter(true).emit(report));
 		expect(output).toContain('HTTP 401');
 		expect(output).not.toContain(ECHOED);
+	});
+
+	test('a rejected request reaches only the report, never the process streams', () => {
+		// In its own process, so anything Octokit's logger writes lands on that process's stderr.
+		// The rejection carries an upstream request ID, which Octokit's default logger prints.
+		const root = mkdtempSync(path.join(tmpdir(), 'starsync-octokit-log-'));
+		temporaryRoots.push(root);
+		const marker = 'requestIdMarker9d41c7';
+		const target = path.join(root, 'archive');
+		mkdirSync(target);
+		const script = path.join(root, 'init-child.ts');
+		writeFileSync(
+			script,
+			[
+				'const [api, target, marker, reportPath] = process.argv.slice(2);',
+				'const { initArchive } = await import(api);',
+				'const reject = async () =>',
+				"\tResponse.json({ message: 'Bad credentials' }, { headers: { 'x-github-request-id': marker }, status: 401 });",
+				'globalThis.fetch = Object.assign(reject, { preconnect: globalThis.fetch.preconnect });',
+				"const report = await initArchive({ targetPath: target, token: 'opaque-child-token' });",
+				'await Bun.write(reportPath, JSON.stringify(report));',
+			].join('\n'),
+		);
+		const reportPath = path.join(root, 'report.json');
+		const api = pathToFileURL(path.resolve(import.meta.dir, '../src/lib/archive-api.ts')).href;
+		const child = Bun.spawnSync({
+			cmd: [process.execPath, script, api, target, marker, reportPath],
+			stderr: 'pipe',
+			stdout: 'pipe',
+		});
+		expect(child.exitCode).toBe(0);
+		expect(child.stdout.toString()).toBe('');
+		expect(child.stderr.toString()).toBe('');
+		const report = JSON.parse(readFileSync(reportPath, 'utf-8')) as {
+			exitCode: number;
+			findings: { code: string; message: string }[];
+		};
+		expect(report.exitCode).toBe(1);
+		expect(report.findings.map((finding) => finding.code)).toEqual([
+			'host-authentication-failed',
+		]);
+		expect(report.findings[0]?.message).toContain('HTTP 401');
+		expect(JSON.stringify(report)).not.toContain(marker);
 	});
 });
 

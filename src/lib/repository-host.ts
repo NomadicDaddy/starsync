@@ -56,8 +56,14 @@ const githubRequest = async <T>(operation: string, call: () => Promise<T>): Prom
 	}
 };
 
+// Octokit's default logger writes request failures, with the upstream request ID, straight to
+// stderr. StarSync owns its streams: every failure reaches the reader through the report, so the
+// library's own logging is switched off.
+const silent = (): void => undefined;
+const SILENT_OCTOKIT_LOG = { debug: silent, error: silent, info: silent, warn: silent };
+
 const createGitHubHost = (token: string): RepositoryHost => {
-	const octokit = new Octokit({ auth: token });
+	const octokit = new Octokit({ auth: token, log: SILENT_OCTOKIT_LOG });
 	return {
 		authenticate: async () => {
 			const { data } = await githubRequest('reading the authenticated account', () =>
