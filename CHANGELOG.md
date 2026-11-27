@@ -28,6 +28,10 @@ All notable changes to this project will be documented in this file. Format foll
   and every `@typescript-eslint` package now resolves to that one version, with minimatch 11.0.8.
   `bun audit` reports no advisories. This affects contributors to this repository only, not
   installed copies of StarSync.
+- The full gate (`bun run smoke:qc`, which `prepublishOnly` runs) now includes `check-deps`, an
+  advisory scan with `bun audit` over every locked package, development ones included. It fails on
+  any advisory, or when the scan can't reach the registry. This affects contributors to this
+  repository only, not installed copies of StarSync.
 
 ## [2.5.14] - 2026-11-27
 

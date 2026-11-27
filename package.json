@@ -37,6 +37,7 @@
 		"build": "bun run build:bundle && bun run build:types",
 		"build:bundle": "bun build ./src/cli.ts ./src/index.ts --target=node --outdir=dist --packages=external",
 		"build:types": "tsc -p tsconfig.types.json",
+		"check-deps": "bun audit",
 		"check:dead-code": "knip --no-progress",
 		"check:leak-guard": "bun ./scripts/smokestack/run-bash.ts scripts/smokestack/check-leak-guard.sh",
 		"check:license-core": "bun scripts/smokestack/check-license-core.ts",

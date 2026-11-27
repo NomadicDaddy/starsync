@@ -43,6 +43,11 @@
 				"run": ["bun", "run", "check:licenses"]
 			},
 			{
+				"description": "Advisory scan (bun audit): no resolved dependency, development ones included, has a known advisory, and the scan itself completed.",
+				"name": "check-deps",
+				"run": ["bun", "run", "check-deps"]
+			},
+			{
 				"description": "This repository holds what its smokestack.lock records.",
 				"name": "check:shared-core",
 				"run": ["bun", "run", "check:shared-core"]

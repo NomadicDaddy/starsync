@@ -342,10 +342,11 @@ bun run smoke:live -- <temporary-managed-archive>
 | `bun run build`              | Run `build:bundle`, then `build:types`                                                       |
 | `bun run build:bundle`       | Bundle `src/cli.ts` and `src/index.ts` into `dist/` for Node, deps external                  |
 | `bun run build:types`        | Emit declarations into `dist/types` through `tsconfig.types.json`                            |
-| `bun run smoke:qc`           | Run static, dead-code, leak, license, shared-core, and test gates                            |
+| `bun run smoke:qc`           | Run static, dead-code, leak, license, advisory, shared-core, and test gates                  |
 | `bun run smoke:qc:fast`      | Static gate only: source shape, types, lint, format. No tests                                |
 | `bun run smoke:live`         | Run the opt-in read-only smoke against an explicit archive copy                              |
 | `bun run check:max-lines`    | Enforce production file size and extracted-function shape limits                             |
+| `bun run check-deps`         | Advisory scan (`bun audit`) of every locked package, dev ones included, in `smoke:qc`        |
 | `bun run check:dead-code`    | Knip file and export reachability gate wired into `smoke:qc`                                 |
 | `bun run check:leak-guard`   | Self-test `scripts/smokestack/hooks/leak-guard.sh` against synthetic fixtures                |
 | `bun run check:licenses`     | Run both license checks: the shared core, then the attribution documents                     |
@@ -358,6 +359,12 @@ bun run smoke:live -- <temporary-managed-archive>
 | `bun run test`               | Run the unit suite                                                                           |
 | `bun run format`             | `prettier --write "src/**/*.ts" "scripts/**/*.ts" "test/**/*.ts" knip.json`                  |
 | `bun run format:check`       | The same files with `--check`                                                                |
+
+`check-deps` fails on any advisory of any severity, and also when the scan can't complete, for
+example when the registry can't be reached, so the full gate needs network access. Here the name
+means the advisory scan, not the exact-version check it names in Spernakit and aidd. An advisory
+that can't be fixed at once may be skipped only with `bun audit --ignore=<GHSA id>` in the script,
+together with a recorded decision for that advisory.
 
 `prepare` and `prepublishOnly` are lifecycle hooks rather than commands to run by hand. `prepare`
 runs the install guard, points `core.hooksPath` at `scripts/smokestack/hooks/`, seeds the leak-guard pattern file,
