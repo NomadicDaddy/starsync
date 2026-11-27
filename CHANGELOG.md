@@ -6,6 +6,20 @@ All notable changes to this project will be documented in this file. Format foll
 
 ### Security
 
+- The repository now ignores every dotenv file Bun loads, including the `.env.development`,
+  `.env.production` and `.env.test` overlays, so a token placed in one can't be committed by
+  accident. `.env.example` stays trackable, and a test checks each file against the ignore rules.
+  This affects contributors to this repository only, not installed copies of StarSync.
+- The commit-time leak guard is updated to smokestack 1.0.7. It now runs under bash 3.2, the
+  version macOS ships, where it used to stop with an "unbound variable" error. A staged line that
+  matches the private pattern file now prints a warning instead of refusing the commit (smokestack
+  1.0.6). Secret formats, private keys and home-directory paths still refuse. This affects
+  contributors to this repository only, not installed copies of StarSync.
+
+## [2.5.9] - 2026-11-26
+
+### Security
+
 - StarSync no longer runs Git in a checkout whose own Git config sets a command Git would act on
   during sync, verify or rename preview. Such settings include a filter driver (`filter.<driver>`
   `clean`, `smudge` or `process`), `core.attributesFile`, `core.sshCommand`, a credential helper,
@@ -26,15 +40,6 @@ All notable changes to this project will be documented in this file. Format foll
   `submodule.recurse`, and when status read its files. Status still reports a submodule whose
   recorded commit changed, but no longer counts changes inside a submodule's own files as local
   work. StarSync never updates a submodule's files.
-- The repository now ignores every dotenv file Bun loads, including the `.env.development`,
-  `.env.production` and `.env.test` overlays, so a token placed in one can't be committed by
-  accident. `.env.example` stays trackable, and a test checks each file against the ignore rules.
-  This affects contributors to this repository only, not installed copies of StarSync.
-- The commit-time leak guard is updated to smokestack 1.0.7. It now runs under bash 3.2, the
-  version macOS ships, where it used to stop with an "unbound variable" error. A staged line that
-  matches the private pattern file now prints a warning instead of refusing the commit (smokestack
-  1.0.6). Secret formats, private keys and home-directory paths still refuse. This affects
-  contributors to this repository only, not installed copies of StarSync.
 
 ## [2.5.8] - 2026-11-26
 
