@@ -65,7 +65,8 @@ _Avoid_: Pull
 
 **Verify**:
 Inspect a **Managed Archive** for format, owner, Git integrity, identity, and lifecycle
-inconsistencies without changing it.
+inconsistencies. Plain verify preserves checkout content and takes a transient operation lock.
+Forced verification can replace eligible checkouts.
 _Avoid_: Synchronize, repair
 
 **Rename**:
