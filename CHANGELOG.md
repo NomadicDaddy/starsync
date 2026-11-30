@@ -16,8 +16,8 @@ All notable changes to this project will be documented in this file. Format foll
   mentioned, including what 2.5.13 and 2.5.14 added. A checkout that is a link, resolves outside
   the archive or, since 2.5.14, borrows Git objects from another store is blocked with
   `checkout-outside-archive`. Since 2.5.13, every lock step stops with
-  `archive-lock-not-contained` when `.starsync` isn't a real directory in the archive or the lock
-  isn't a regular file. No behaviour changes.
+  `archive-lock-not-contained` when `.starsync` isn't a real directory in the archive, or when a
+  lock entry exists that isn't a regular file. No behaviour changes.
 
 ### Security
 
@@ -71,7 +71,7 @@ All notable changes to this project will be documented in this file. Format foll
   archive's `.starsync` was a symbolic link or, on Windows, a junction to another archive's
   metadata, unlock could remove that other archive's operation lock. Creating, reading and
   removing the lock now first check that `.starsync` is a real directory inside the selected
-  archive and that the lock is a regular file. If not, the command stops with
+  archive and that the lock, when one exists, is a regular file. If not, the command stops with
   `archive-lock-not-contained`, even `unlock --force`, and creates, reads or removes nothing in
   the other archive. The check runs just before each step; it can't stop a `.starsync` that
   another process swaps for a link in the moment between the check and that step. Unlocking an

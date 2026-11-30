@@ -138,10 +138,11 @@ identity backfill path.
 A managed checkout must also be a real directory inside the archive that holds its own Git data.
 StarSync reports an entry as blocked with `checkout-outside-archive` when it is a link or junction,
 resolves outside the archive root, or has a `.git` file or link or a `commondir` redirect. The same
-applies when it borrows Git objects from another store: a `git clone --shared` checkout, an
-`objects/info/alternates` file, or a link anywhere inside `.git/objects`. Its history would not be
-held in the archive. Sync, `verify` and `rename` run no Git command in such a checkout, and
-`verify --force` never replaces it.
+applies when it may borrow Git objects from another store: a `git clone --shared` checkout or any
+other `objects/info/alternates` file, a `.git/objects` or `.git/objects/info` that is a file or
+link, or a link among the entries of `.git/objects` or one level inside them (such as `pack` or a
+loose-object folder). Its history would not be held in the archive. Sync, `verify` and `rename`
+run no Git command in such a checkout, and `verify --force` never replaces it.
 
 Use `init` on an existing empty directory. It authenticates the selected host account and writes the
 format-2 host and owner binding. Operations that authenticate compare the stable account ID, so a login
@@ -291,8 +292,10 @@ local process.
 
 The lock must stay inside the selected archive. Just before each step that creates, reads or
 removes it, StarSync checks that `.starsync` is a real directory directly in the archive, not a
-file, link or junction, and that the lock is a regular file. If not, the command stops with
-`archive-lock-not-contained` and touches no lock, `unlock --force` included.
+file, link or junction, and that the lock, when one exists, is a regular file and not a link. If
+either is wrong, the command stops with `archive-lock-not-contained` and touches no lock,
+`unlock --force` included. If `.starsync` can't be inspected, it stops with
+`archive-lock-read-failed` instead.
 
 ## Reporting and exit codes
 
