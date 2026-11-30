@@ -63,6 +63,24 @@ All notable changes to this project will be documented in this file. Format foll
   to `sync`, `rename` and `verify` alike, and a forced repair never replaces it. Ordinary
   self-contained checkouts are unchanged.
 
+### Known limitations
+
+The product issues listed as limitations under 2.5.2, 2.5.5 and 2.5.8 are fixed: Git filter
+commands in 2.5.9, the quoted `config.json` text in 2.5.10, origin query values in 2.5.11, the
+GitHub client's request ID in 2.5.12, `unlock` following a linked `.starsync` folder in 2.5.13,
+and checkouts that borrow Git objects in 2.5.14. The contributor-only issues listed under 2.5.2
+(the live smoke's output, the missing dependency-advisory step and minimatch 10.2.6) are fixed
+since, under Unreleased. The release checks remain:
+
+- The project audits weren't run again for this release. Of the 26 that apply to StarSync, 25
+  last ran on earlier code and one, the watermark audit, has never run. The security and
+  secret-handling audits ran on 2026-11-26, and 2.5.9 to 2.5.14 fix what they found. The other 23
+  last ran before 2.5.0.
+- As in 2.5.2, the project's priority history can't be compared with the last release's, because
+  it isn't kept in Git.
+- Every review finding since 2.5.8 is traced to its follow-up. Some from before 2.5.8, from the
+  first 60 commits after 2.4.1, still aren't, as 2.5.2 said.
+
 ## [2.5.13] - 2026-11-27
 
 ### Security
