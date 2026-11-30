@@ -4,7 +4,17 @@ import path from 'node:path';
 
 import type { Finding } from './reporting.ts';
 
-import { CURRENT_ARCHIVE_FORMAT, readArchiveConfig } from './archive-config.ts';
+import {
+	CURRENT_ARCHIVE_FORMAT,
+	readArchiveConfig,
+	readArchiveConfigJson,
+} from './archive-config.ts';
+import {
+	CHECKOUT_CONFIG_QUERY,
+	CHECKOUT_CONFIG_RUNS_COMMANDS,
+	checkoutCommandConfigProblem,
+	failedConfigReadProblem,
+} from './checkout-command-config.ts';
 import { buildGitEnvironment, GIT_COMMAND_GUARDS } from './git-exec.ts';
 import {
 	checkoutBoundaryProblem,
@@ -27,6 +37,12 @@ export interface ArchiveEntry {
 	 * which forced repair never replaces, so the folder and its local work stay for a person.
 	 */
 	boundaryUnverified: null | string;
+	/**
+	 * Why the checkout's own Git config keeps StarSync from running Git there: it sets a command
+	 * Git would act on, such as a filter driver, or Git's answer for its config couldn't be read.
+	 * Verification and rename report it as checkout-config-runs-commands and run nothing more.
+	 */
+	commandConfigError: null | string;
 	gitError: null | string;
 	isGitCheckout: boolean;
 	name: string;
@@ -41,6 +57,20 @@ export interface ArchiveInspection {
 	kind: ArchiveKind;
 }
 
+/**
+ * The finding inspection already established against running any Git in this entry: a boundary
+ * that reaches outside the archive, or a command its own Git config sets. Null when neither.
+ */
+export const entryGitRefusal = (entry: ArchiveEntry): { code: string; message: string } | null => {
+	if (entry.boundaryError !== null) {
+		return { code: 'checkout-outside-archive', message: entry.boundaryError };
+	}
+	if (entry.commandConfigError !== null) {
+		return { code: CHECKOUT_CONFIG_RUNS_COMMANDS, message: entry.commandConfigError };
+	}
+	return null;
+};
+
 const readGit = (checkoutPath: string, args: string[]): string =>
 	execFileSync('git', [...GIT_COMMAND_GUARDS, '-c', 'core.askPass=', ...args], {
 		cwd: checkoutPath,
@@ -53,7 +83,12 @@ const readGit = (checkoutPath: string, args: string[]): string =>
 type ArchiveEntryFields = Partial<
 	Pick<
 		ArchiveEntry,
-		'boundaryError' | 'boundaryUnverified' | 'gitError' | 'isGitCheckout' | 'origin'
+		| 'boundaryError'
+		| 'boundaryUnverified'
+		| 'commandConfigError'
+		| 'gitError'
+		| 'isGitCheckout'
+		| 'origin'
 	>
 >;
 
@@ -64,6 +99,7 @@ const archiveEntry = (
 ): ArchiveEntry => ({
 	boundaryError: null,
 	boundaryUnverified: null,
+	commandConfigError: null,
 	gitError: null,
 	isGitCheckout: false,
 	origin: null,
@@ -82,9 +118,24 @@ const gitBoundaryFields = (entryPath: string): ArchiveEntryFields | null => {
 		const reason = sanitizeMessage(err instanceof Error ? err.message : String(err));
 		return { boundaryUnverified: reason, gitError: reason, isGitCheckout: true };
 	}
-	return gitPathsInside(answer, entryPath)
-		? null
-		: { boundaryError: GIT_OUTSIDE_CHECKOUT, isGitCheckout: true };
+	if (!gitPathsInside(answer, entryPath)) {
+		return { boundaryError: GIT_OUTSIDE_CHECKOUT, isGitCheckout: true };
+	}
+	return commandConfigFields(entryPath);
+};
+
+// The checkout's own config, read once Git has placed it inside the archive and before any read
+// that could run a command it sets.
+const commandConfigFields = (entryPath: string): ArchiveEntryFields | null => {
+	let commandConfigError: null | string;
+	try {
+		commandConfigError = checkoutCommandConfigProblem(
+			readGit(entryPath, CHECKOUT_CONFIG_QUERY),
+		);
+	} catch (err) {
+		commandConfigError = failedConfigReadProblem(err);
+	}
+	return commandConfigError === null ? null : { commandConfigError, isGitCheckout: true };
 };
 
 const readArchiveEntry = (targetPath: string, entry: fs.Dirent): ArchiveEntry => {
@@ -150,10 +201,9 @@ const currentArchiveContract = (): ArchiveInspection => ({
 });
 
 const readConfiguredArchiveContract = (targetPath: string): ArchiveInspection => {
-	const configPath = path.join(targetPath, '.starsync', 'config.json');
 	let parsed: unknown;
 	try {
-		parsed = JSON.parse(fs.readFileSync(configPath, 'utf-8')) as unknown;
+		parsed = readArchiveConfigJson(targetPath);
 	} catch (err) {
 		return failure(
 			'invalid',

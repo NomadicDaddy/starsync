@@ -4,6 +4,7 @@ import {
 	existsSync,
 	mkdirSync,
 	mkdtempSync,
+	readdirSync,
 	readFileSync,
 	rmSync,
 	symlinkSync,
@@ -173,6 +174,91 @@ describe('checkout boundary', () => {
 		expect(checkoutBoundaryProblem(archive, 'redirected')).toContain('.git entry');
 		writeFileSync(path.join(archive, 'real', '.git', 'commondir'), `${outside}/.git\n`);
 		expect(checkoutBoundaryProblem(archive, 'real')).toContain('common directory');
+	});
+
+	test('a checkout that borrows objects is blocked before Git checks it, and an ordinary one verifies', async () => {
+		const { archive, outside } = fixture();
+		// A history outside the archive, and a checkout inside it that only borrows that history.
+		writeFileSync(path.join(outside, 'notes.txt'), 'one\n');
+		git(outside, ['add', 'notes.txt']);
+		git(outside, ['-c', 'user.name=t', '-c', 'user.email=t@t', 'commit', '-qm', 'init']);
+		git(archive, ['clone', '--quiet', '--shared', outside, 'borrowed']);
+		expect(
+			existsSync(path.join(archive, 'borrowed', '.git', 'objects', 'info', 'alternates')),
+		).toBe(true);
+		expect(checkoutBoundaryProblem(archive, 'borrowed')).toContain('borrows objects');
+		expect(await checkoutGitBoundaryProblem(archive, 'borrowed')).toContain('borrows objects');
+
+		const entryNamed = (name: string) =>
+			inspectArchive(archive).entries.find((candidate) => candidate.name === name);
+		const borrowed = entryNamed('borrowed');
+		expect(borrowed?.boundaryError).toContain('borrows objects');
+		if (borrowed === undefined) return;
+		// Refused with the boundary code, which forced repair never replaces, and fsck never runs.
+		const refused = await verifyCheckout(borrowed);
+		expect(refused.report.findings.map((finding) => finding.code)).toEqual([
+			'checkout-outside-archive',
+		]);
+
+		// The same history committed in the checkout itself is self-contained and verifies.
+		const real = path.join(archive, 'real');
+		git(real, ['remote', 'add', 'origin', 'https://github.com/owner/repository.git']);
+		git(real, ['config', 'starsync.repository-id', '42']);
+		git(real, ['config', 'starsync.repository-slug', 'owner/repository']);
+		writeFileSync(path.join(real, 'notes.txt'), 'one\n');
+		git(real, ['add', 'notes.txt']);
+		git(real, ['-c', 'user.name=t', '-c', 'user.email=t@t', 'commit', '-qm', 'init']);
+		const ordinary = entryNamed('real');
+		expect(ordinary?.boundaryError).toBeNull();
+		if (ordinary === undefined) return;
+		const verified = await verifyCheckout(ordinary);
+		expect(verified.report.findings.map((finding) => finding.code)).toContain(
+			'git-integrity-valid',
+		);
+	});
+
+	test('a linked or non-directory object store is refused, never read as clean', () => {
+		const { archive, outside } = fixture();
+		const objects = path.join(archive, 'real', '.git', 'objects');
+		// objects/info as a file: a lookup through it can read as absent (Windows) or fail
+		// (ENOTDIR elsewhere), so neither may pass as "no alternates".
+		const info = path.join(objects, 'info');
+		rmSync(info, { force: true, recursive: true });
+		writeFileSync(info, 'not a directory\n');
+		expect(checkoutBoundaryProblem(archive, 'real')).toContain(
+			'objects/info is a file or link',
+		);
+		// objects as a junction to another repository's store: no alternates file is involved.
+		rmSync(objects, { force: true, recursive: true });
+		symlinkSync(path.join(outside, '.git', 'objects'), objects, 'junction');
+		expect(checkoutBoundaryProblem(archive, 'real')).toContain(
+			'.git/objects is a file or link',
+		);
+	});
+
+	test('a junctioned pack or fan-out folder inside a real object store is refused', () => {
+		const { archive, outside } = fixture();
+		writeFileSync(path.join(outside, 'notes.txt'), 'one\n');
+		git(outside, ['add', 'notes.txt']);
+		git(outside, ['-c', 'user.name=t', '-c', 'user.email=t@t', 'commit', '-qm', 'init']);
+		const outsideObjects = path.join(outside, '.git', 'objects');
+		const objects = path.join(archive, 'real', '.git', 'objects');
+		expect(checkoutBoundaryProblem(archive, 'real')).toBeNull();
+		// The pack folder borrowed from another repository's store.
+		const pack = path.join(objects, 'pack');
+		rmSync(pack, { force: true, recursive: true });
+		symlinkSync(path.join(outsideObjects, 'pack'), pack, 'junction');
+		expect(checkoutBoundaryProblem(archive, 'real')).toContain('.git/objects/pack is a link');
+		rmSync(pack, { force: true, recursive: true });
+		mkdirSync(pack);
+		expect(checkoutBoundaryProblem(archive, 'real')).toBeNull();
+		// One two-hex fan-out folder borrowed the same way.
+		const fanOut = readdirSync(outsideObjects).find((name) => /^[0-9a-f]{2}$/.test(name));
+		if (fanOut === undefined) throw new Error('The outside commit left no loose objects.');
+		symlinkSync(path.join(outsideObjects, fanOut), path.join(objects, fanOut), 'junction');
+		expect(checkoutBoundaryProblem(archive, 'real')).toContain(
+			`.git/objects/${fanOut} is a link`,
+		);
 	});
 
 	test('sync lists a linked name as occupied and blocks it', async () => {

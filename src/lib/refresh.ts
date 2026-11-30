@@ -14,6 +14,8 @@ export interface RepoRecord {
 
 /** Result of refreshing or cloning a single repository. */
 export interface RefreshResult {
+	/** A blocked refresh's own finding code, where it has one; checkout-blocked otherwise. */
+	code?: string;
 	message?: string;
 	name: string;
 	outcome: SyncOutcome;

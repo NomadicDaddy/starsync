@@ -34,8 +34,13 @@ import {
 	stripQuotes,
 } from '../src/lib/cli-utils.ts';
 import { checkFreeSpace, measureAvailableSpace } from '../src/lib/free-space.ts';
-import { GIT_COMMAND_GUARDS, readStatusPaths } from '../src/lib/git-exec.ts';
+import {
+	GIT_COMMAND_GUARDS,
+	readStatusPaths,
+	STATUS_IGNORES_SUBMODULE_FILES,
+} from '../src/lib/git-exec.ts';
 import { SYNC_HELP_TEXT } from '../src/lib/help-text.ts';
+import { processRepository } from '../src/lib/refresh-existing.ts';
 import { createCommandReport, createCommandReporter, createFinding } from '../src/lib/reporting.ts';
 import {
 	extractHost,
@@ -77,11 +82,27 @@ const boundaryAnswer = (args: string[], options: unknown): null | string => {
 	return `${cwd}\n${metadata}\n${metadata}\n`;
 };
 
+/** Git's answer to the checkout config query for a checkout whose own config sets nothing. */
+const checkoutConfigAnswer = (args: string[]): null | string =>
+	args.includes('--show-scope') ? '' : null;
+
 /** The Git command a call names, after the overrides every StarSync Git call leads with. */
 const gitArgs = (args: string[]): string[] =>
 	GIT_COMMAND_GUARDS.every((arg, index) => args[index] === arg)
 		? args.slice(GIT_COMMAND_GUARDS.length)
 		: args;
+
+/**
+ * Every status passes the explicit submodule option, which outranks a checkout's own
+ * submodule.<name>.ignore, and every switch is quiet, which skips its local-changes report: so
+ * neither reads a populated submodule's files.
+ */
+const expectSubmoduleSafeArguments = (commands: string[][]): void => {
+	for (const command of commands) {
+		if (command.includes('status')) expect(command).toContain(STATUS_IGNORES_SUBMODULE_FILES);
+		if (command.includes('switch')) expect(command).toContain('--quiet');
+	}
+};
 
 const mockExecFile = mock(
 	(
@@ -468,6 +489,7 @@ describe('programmatic archive API', () => {
 				[
 					...GIT_COMMAND_GUARDS,
 					'switch',
+					'--quiet',
 					'--create',
 					'trunk',
 					'--track',
@@ -484,11 +506,18 @@ describe('programmatic archive API', () => {
 			for (const call of gitCalls) {
 				expect(call[1].slice(0, GIT_COMMAND_GUARDS.length)).toEqual(GIT_COMMAND_GUARDS);
 			}
+			expectSubmoduleSafeArguments(gitCalls.map((call) => gitArgs(call[1])));
 			expect(GIT_COMMAND_GUARDS).toEqual([
 				'-c',
 				'core.fsmonitor=',
 				'-c',
 				`core.hooksPath=${devNull}`,
+				'-c',
+				'fetch.recurseSubmodules=false',
+				'-c',
+				'submodule.recurse=false',
+				'-c',
+				'diff.ignoreSubmodules=dirty',
 			]);
 		} finally {
 			rmSync(target, { force: true, recursive: true });
@@ -548,9 +577,95 @@ describe('programmatic archive API', () => {
 				(call) => call[0] === 'git',
 			);
 			expect(gitCalls.some((call) => gitArgs(call[1]).includes('status'))).toBe(true);
+			expectSubmoduleSafeArguments(gitCalls.map((call) => gitArgs(call[1])));
 			for (const call of gitCalls) {
 				expect(call[1].slice(0, GIT_COMMAND_GUARDS.length)).toEqual(GIT_COMMAND_GUARDS);
 			}
+		} finally {
+			mockExecFile.mockImplementation((_cmd, args, options, callback) => {
+				callback(null, boundaryAnswer(args, options) ?? '', '');
+			});
+			rmSync(archive, { force: true, recursive: true });
+		}
+	});
+
+	test('a filter in the checkout config starts no fetch, switch, merge or status there', async () => {
+		const archive = mkdtempSync(path.join(tmpdir(), 'starsync-api-filters-'));
+		const real = path.join(archive, 'real');
+		const git = (args: string[]): string =>
+			callActualExecFileSync('git', args, {
+				cwd: real,
+				encoding: 'utf-8',
+				windowsHide: true,
+			});
+		// The commands a checkout's filter driver runs under. Reading config runs none of them.
+		const filterRunning = new Set(['fetch', 'merge', 'status', 'switch']);
+		const filterRunningCalls = (): string[][] =>
+			[...mockExecFile.mock.calls, ...mockExecFileSync.mock.calls]
+				.filter((call) => call[0] === 'git')
+				.map((call) => gitArgs(call[1]))
+				.filter((args) => args.some((arg) => filterRunning.has(arg)));
+		const verifyOnce = async () => {
+			const entry = inspectArchive(archive).entries.find(
+				(candidate) => candidate.name === 'real',
+			);
+			if (entry === undefined) throw new Error('The fixture checkout is missing.');
+			await verifyCheckout(entry);
+			return entry;
+		};
+		const syncOnce = async (): Promise<void> => {
+			const entry = await verifyOnce();
+			await resolveRenameEntry(entry, () =>
+				Promise.resolve({
+					id: 42,
+					name: 'repository',
+					owner: 'owner',
+					slug: 'owner/repository',
+				}),
+			);
+			await processRepository(
+				{
+					clone_url: 'https://github.com/owner/repository.git',
+					defaultBranch: 'main',
+					id: 42,
+					name: 'real',
+					slug: 'owner/repository',
+				},
+				archive,
+				() => false,
+				{ archiveOwnerId: 7 },
+			);
+		};
+		try {
+			writeManagedArchiveConfig(archive);
+			mkdirSync(real);
+			git(['init', '--quiet']);
+			git(['remote', 'add', 'origin', 'https://github.com/owner/repository.git']);
+			git(['config', 'starsync.repository-id', '42']);
+			git(['config', 'starsync.repository-slug', 'owner/repository']);
+			writeFileSync(path.join(real, 'notes.txt'), 'one\n');
+			git(['add', 'notes.txt']);
+			git(['-c', 'user.name=t', '-c', 'user.email=t@t', 'commit', '-qm', 'init']);
+			// An inert driver: no program has this name, so nothing could run even if a call let it.
+			git(['config', 'filter.inert.clean', 'starsync-inert-never-run']);
+			writeFileSync(path.join(real, '.git', 'info', 'attributes'), '* filter=inert\n');
+			writeFileSync(path.join(real, 'notes.txt'), 'two\n');
+
+			// The instrumented adapter: every call is recorded and passed through to real Git.
+			mockExecFile.mockImplementation(callActualExecFile);
+			mockExecFileSync.mockImplementation(callActualExecFileSync);
+			mockExecFile.mockClear();
+			mockExecFileSync.mockClear();
+			await syncOnce();
+			expect(filterRunningCalls()).toEqual([]);
+
+			// The control: without the driver, verification does reach status, so the record above
+			// would have shown one. Refresh isn't repeated here, because it would fetch.
+			git(['config', '--unset', 'filter.inert.clean']);
+			mockExecFile.mockClear();
+			mockExecFileSync.mockClear();
+			await verifyOnce();
+			expect(filterRunningCalls().some((args) => args.includes('status'))).toBe(true);
 		} finally {
 			mockExecFile.mockImplementation((_cmd, args, options, callback) => {
 				callback(null, boundaryAnswer(args, options) ?? '', '');
@@ -875,7 +990,9 @@ describe('managed archive initialization', () => {
 			mockManagedCheckoutIdentity('repository--example', 101, 'example/repository');
 			mockExecFileSync.mockImplementation(
 				(_cmd, args, options) =>
-					boundaryAnswer(args, options) ?? 'https://github.com/example/repository.git\n',
+					boundaryAnswer(args, options) ??
+					checkoutConfigAnswer(args) ??
+					'https://github.com/example/repository.git\n',
 			);
 
 			const report = await applyArchiveRenames(target, () =>

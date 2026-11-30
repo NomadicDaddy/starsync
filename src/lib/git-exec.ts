@@ -87,8 +87,34 @@ const NO_CHECKOUT_FSMONITOR = ['-c', 'core.fsmonitor='];
  */
 const NO_CHECKOUT_HOOKS = ['-c', `core.hooksPath=${devNull}`];
 
+/**
+ * A populated submodule has its own config, in .git/modules/<name>/config, which StarSync's check
+ * of the checkout's config can't see. Git runs commands under it when it recurses: fetch goes into
+ * each submodule whose recorded commit changed (fetch.recurseSubmodules defaults to on-demand),
+ * switch and merge do when submodule.recurse is set, and status reads each populated submodule's
+ * files to report changes inside it, running that submodule's filters. These settings keep fetch,
+ * switch and merge in the checkout itself. diff.ignoreSubmodules is only a default, which a
+ * checkout's own submodule.<name>.ignore outranks, so every status also passes
+ * STATUS_IGNORES_SUBMODULE_FILES, and switch runs with --quiet, which skips its local-changes
+ * report. Status still reports a submodule whose recorded commit moved ("dirty" ignores only
+ * changes inside the submodule's own working tree), and StarSync never updates a submodule's
+ * files, so work there is never at risk from a refresh.
+ */
+const NO_SUBMODULE_RECURSION = [
+	'-c',
+	'fetch.recurseSubmodules=false',
+	'-c',
+	'submodule.recurse=false',
+	'-c',
+	'diff.ignoreSubmodules=dirty',
+];
+
 /** The overrides every Git command StarSync runs leads with. */
-export const GIT_COMMAND_GUARDS = [...NO_CHECKOUT_FSMONITOR, ...NO_CHECKOUT_HOOKS];
+export const GIT_COMMAND_GUARDS = [
+	...NO_CHECKOUT_FSMONITOR,
+	...NO_CHECKOUT_HOOKS,
+	...NO_SUBMODULE_RECURSION,
+];
 
 /**
  * Runs a Git command asynchronously and returns stdout exactly as Git wrote it.
@@ -151,13 +177,25 @@ export const parsePorcelainStatusPaths = (output: string): string[] => {
 };
 
 /**
+ * Passed to every status StarSync runs. The command-line option outranks a checkout's own
+ * submodule.<name>.ignore, so status never reads a populated submodule's files, and never runs
+ * that submodule's filters, while still reporting a submodule whose recorded commit moved.
+ */
+export const STATUS_IGNORES_SUBMODULE_FILES = '--ignore-submodules=dirty';
+
+/**
  * Reads the paths `git status` reports for a checkout.
  *
  * Output is read untrimmed, because a record whose index field is empty starts
  * with a space that carries meaning and trimming would shift the first path.
  */
 export const readStatusPaths = async (args: string[], options: GitExecOptions): Promise<string[]> =>
-	parsePorcelainStatusPaths(await runGitRaw([...args, 'status', '--porcelain', '-z'], options));
+	parsePorcelainStatusPaths(
+		await runGitRaw(
+			[...args, 'status', '--porcelain', '-z', STATUS_IGNORES_SUBMODULE_FILES],
+			options,
+		),
+	);
 
 // ── Error classification for retry decisions ───────────────────────────────
 

@@ -1,17 +1,17 @@
 import type { ArchiveHost } from './archive-host.ts';
-import type { ArchiveEntry } from './archive-inspection.ts';
 import type { RenamePreview } from './reporting.ts';
 import type { RepositoryResolver, ResolvedRepository } from './repository-resolution.ts';
 
+import { type ArchiveEntry, entryGitRefusal } from './archive-inspection.ts';
 import { readCheckoutIdentity } from './checkout-identity.ts';
 import { readStatusPaths } from './git-exec.ts';
 import { type CheckoutReport, createFinding } from './reporting.ts';
 import { parseGitHubRepositorySlug } from './repository-resolution.ts';
 import {
+	formatOriginForDiagnostic,
 	hasEmbeddedCredentials,
 	isArchiveHostUrl,
 	sanitizeMessage,
-	sanitizeUrl,
 } from './secret-safety.ts';
 import { areAllPathsUnrepresentable } from './windows-checkout.ts';
 
@@ -41,9 +41,8 @@ const parseResolvableOrigin = (
 	entry: ArchiveEntry,
 	host: ArchiveHost,
 ): { owner: string; repository: string } | CheckoutReport => {
-	if (entry.boundaryError !== null) {
-		return failedCheckout(entry, 'checkout-outside-archive', entry.boundaryError);
-	}
+	const refusal = entryGitRefusal(entry);
+	if (refusal !== null) return failedCheckout(entry, refusal.code, refusal.message);
 	if (!entry.isGitCheckout) {
 		return failedCheckout(
 			entry,
@@ -62,7 +61,7 @@ const parseResolvableOrigin = (
 		return failedCheckout(
 			entry,
 			'credential-bearing-origin',
-			`Remote origin contains embedded credentials: ${sanitizeUrl(entry.origin)}`,
+			`Remote origin contains embedded credentials: ${formatOriginForDiagnostic(entry.origin)}`,
 		);
 	}
 	const slug = isArchiveHostUrl(entry.origin, host)
@@ -74,8 +73,8 @@ const parseResolvableOrigin = (
 			entry,
 			'invalid-origin',
 			isArchiveHostUrl(entry.origin, host)
-				? `Cannot parse a repository slug from ${sanitizeUrl(entry.origin)}`
-				: `Remote origin does not match archive host ${host}: ${sanitizeUrl(entry.origin)}`,
+				? `Cannot parse a repository slug from ${formatOriginForDiagnostic(entry.origin)}`
+				: `Remote origin does not match archive host ${host}: ${formatOriginForDiagnostic(entry.origin)}`,
 		)
 	);
 };

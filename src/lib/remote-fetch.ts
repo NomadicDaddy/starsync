@@ -1,3 +1,4 @@
+import { requireCheckoutConfigClear } from './checkout-command-config.ts';
 import { isTransientGitError, runGit } from './git-exec.ts';
 import { sanitizeMessage } from './secret-safety.ts';
 
@@ -53,6 +54,7 @@ export const describeRetainedTags = (tags: string[]): string => {
 };
 
 const fetchOnce = async (repoPath: string): Promise<string[]> => {
+	await requireCheckoutConfigClear(repoPath);
 	try {
 		await runGit(['fetch', '--tags', '--no-prune', 'origin'], { cwd: repoPath });
 		return [];

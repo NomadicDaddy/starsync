@@ -1,5 +1,5 @@
 {
-	"commit": "406cf933b2e398bd30028b0ab0bec71543edc7aa",
+	"commit": "ba38baa76a5166fab246d7270b0757b2c6253adf",
 	"groups": {
 		"leak-guard-hooks": {
 			"files": {
@@ -49,7 +49,7 @@
 				},
 				"scripts/smokestack/check-leak-guard-setup.sh": {
 					"mode": "100644",
-					"sha256": "8530f5c6c44f17c06c6390c90a3a63cfcafe0be21db389a052f15eaa839f3f00"
+					"sha256": "f7a93adf492ce134575186cb10c9e8e9474a2f958a5b90add9876b8c1cd86b5b"
 				},
 				"scripts/smokestack/check-leak-guard.sh": {
 					"mode": "100644",
@@ -411,5 +411,5 @@
 		}
 	},
 	"owner": "smokestack",
-	"version": "1.0.7"
+	"version": "1.0.8"
 }

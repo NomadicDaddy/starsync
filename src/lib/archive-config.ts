@@ -78,10 +78,31 @@ export const parseArchiveConfig = (value: unknown): ArchiveConfig => {
 	};
 };
 
-export const readArchiveConfig = (targetPath: string): ArchiveConfig => {
+/**
+ * The fixed diagnostic for archive config that isn't valid JSON. A JSON parser's message quotes
+ * the text around the error, which can be anything placed in the file, including a credential the
+ * sanitizer can't recognize, so none of it crosses into a report.
+ */
+export const ARCHIVE_CONFIG_INVALID_JSON =
+	'Archive config .starsync/config.json is not valid JSON. Restore it or fix its syntax; its content is not repeated here.';
+
+/**
+ * Reads the archive config file and decodes its JSON. A failure to read the file throws as it
+ * always has; text that isn't valid JSON throws ARCHIVE_CONFIG_INVALID_JSON with no parser message,
+ * source excerpt or cause. Format and owner validation are parseArchiveConfig's.
+ */
+export const readArchiveConfigJson = (targetPath: string): unknown => {
 	const configPath = path.join(targetPath, ARCHIVE_CONFIG_DIRECTORY, ARCHIVE_CONFIG_FILE);
-	return parseArchiveConfig(JSON.parse(fs.readFileSync(configPath, 'utf-8')) as unknown);
+	const text = fs.readFileSync(configPath, 'utf-8');
+	try {
+		return JSON.parse(text) as unknown;
+	} catch {
+		throw new Error(ARCHIVE_CONFIG_INVALID_JSON);
+	}
 };
+
+export const readArchiveConfig = (targetPath: string): ArchiveConfig =>
+	parseArchiveConfig(readArchiveConfigJson(targetPath));
 
 export const writeArchiveConfig = (
 	targetPath: string,

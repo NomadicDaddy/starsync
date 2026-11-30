@@ -1,5 +1,14 @@
 import { afterEach, describe, expect, test } from 'bun:test';
-import { existsSync, mkdirSync, mkdtempSync, readdirSync, rmSync, writeFileSync } from 'node:fs';
+import {
+	existsSync,
+	mkdirSync,
+	mkdtempSync,
+	readdirSync,
+	readFileSync,
+	rmSync,
+	symlinkSync,
+	writeFileSync,
+} from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 
@@ -160,6 +169,55 @@ describe('archive operation locking', () => {
 		expect(report.findings[0]?.code).toBe('archive-lock-active');
 		expect(existsSync(archiveLockPath(target))).toBe(true);
 		expect(releaseArchiveLock(acquisition.held)).toEqual({ ok: true, removed: true });
+	});
+
+	test('unlock refuses a linked .starsync and leaves the other archive lock intact', () => {
+		// Archive "other" holds a stale lock its unlock would remove. The selected archive's
+		// .starsync is a link (a junction on Windows) to other's metadata directory.
+		const other = createTarget('lock-other');
+		const stale = createRuntime('same-host', 313, () => 'dead');
+		const acquisition = acquireArchiveLock(other, 'sync', stale);
+		expect(acquisition.ok).toBe(true);
+		if (!acquisition.ok) throw new Error(acquisition.message);
+		const before = readFileSync(archiveLockPath(other), 'utf8');
+		const selected = createTarget('lock-linked');
+		symlinkSync(
+			path.join(other, '.starsync'),
+			path.join(selected, '.starsync'),
+			process.platform === 'win32' ? 'junction' : 'dir',
+		);
+		// A dead same-host owner is removed without --force, and --force removes anything else, so
+		// both are refused here before the lock is read.
+		for (const force of [false, true]) {
+			const report = unlockArchiveWithRuntime({ force, targetPath: selected }, stale);
+			expect(report.exitCode).toBe(1);
+			expect(report.findings.map((finding) => finding.code)).toEqual([
+				'archive-lock-not-contained',
+			]);
+			expect(readFileSync(archiveLockPath(other), 'utf8')).toBe(before);
+		}
+		// Acquisition through the link is refused too, and the other archive's own unlock works.
+		const through = acquireArchiveLock(selected, 'verify', stale);
+		expect(through.ok ? null : through.code).toBe('archive-lock-not-contained');
+		expect(readFileSync(archiveLockPath(other), 'utf8')).toBe(before);
+		expect(unlockArchiveWithRuntime({ targetPath: other }, stale).exitCode).toBe(0);
+		expect(existsSync(archiveLockPath(other))).toBe(false);
+	});
+
+	test('acquisition never creates a lock through a linked .starsync', () => {
+		// Archive "other" is unlocked, so a create through the link would succeed if it were tried.
+		const other = createTarget('lock-other-unlocked');
+		mkdirSync(path.join(other, '.starsync'));
+		writeFileSync(path.join(other, '.starsync', 'marker.txt'), 'other archive', 'utf8');
+		const selected = createTarget('lock-linked-create');
+		const linkType = process.platform === 'win32' ? 'junction' : 'dir';
+		symlinkSync(path.join(other, '.starsync'), path.join(selected, '.starsync'), linkType);
+
+		const runtime = createRuntime('same-host', 414, () => 'alive');
+		const acquisition = acquireArchiveLock(selected, 'sync', runtime);
+		expect(acquisition.ok ? null : acquisition.code).toBe('archive-lock-not-contained');
+		expect(readdirSync(path.join(other, '.starsync'))).toEqual(['marker.txt']);
+		expect(existsSync(archiveLockPath(other))).toBe(false);
 	});
 
 	test('requires force when same-host process liveness is uncertain', () => {

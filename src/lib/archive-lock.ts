@@ -4,6 +4,7 @@ import path from 'node:path';
 import type { ArchiveLockMetadata, ArchiveLockRuntime } from './archive-lock-metadata.ts';
 import type { Subcommand } from './cli-utils.ts';
 
+import { lockContainmentFailure, removeFailedLockFile } from './archive-lock-containment.ts';
 import {
 	createArchiveLockRuntime,
 	describeArchiveLock,
@@ -52,6 +53,8 @@ const getArchiveLockPath = (targetPath: string): string =>
 	path.join(path.resolve(targetPath), '.starsync', ARCHIVE_LOCK_FILENAME);
 
 export const readArchiveLock = (targetPath: string): ArchiveLockSnapshot | null => {
+	const refused = lockContainmentFailure(targetPath, ARCHIVE_LOCK_FILENAME);
+	if (refused) throw new Error(refused.message);
 	try {
 		const lockPath = getArchiveLockPath(targetPath);
 		const stats = fs.lstatSync(lockPath);
@@ -103,11 +106,7 @@ const createLockFile = (
 		fs.writeFileSync(descriptor, raw, 'utf8');
 		fs.fsyncSync(descriptor);
 	} catch (err) {
-		try {
-			fs.unlinkSync(lockPath);
-		} catch {
-			// The original write error is the actionable failure.
-		}
+		removeFailedLockFile(lockPath, descriptor);
 		throw err;
 	} finally {
 		fs.closeSync(descriptor);
@@ -120,6 +119,8 @@ export const removeArchiveLock = (
 	expectedRaw: string,
 	cleanupMetadataDirectory: boolean,
 ): ArchiveLockRemoval => {
+	const refused = lockContainmentFailure(targetPath, ARCHIVE_LOCK_FILENAME);
+	if (refused) return refused;
 	const lockPath = getArchiveLockPath(targetPath);
 	let currentRaw: string;
 	try {
@@ -140,6 +141,9 @@ export const removeArchiveLock = (
 			ok: false,
 		};
 	}
+	// Revalidated: the metadata directory could have been swapped for a link since the reread.
+	const moved = lockContainmentFailure(targetPath, ARCHIVE_LOCK_FILENAME);
+	if (moved) return moved;
 	try {
 		fs.unlinkSync(lockPath);
 		if (cleanupMetadataDirectory) {
@@ -176,27 +180,15 @@ export const acquireArchiveLock = (
 				ok: false,
 			};
 		}
-		try {
-			const stats = fs.lstatSync(metadataDirectory);
-			if (!stats.isDirectory() || stats.isSymbolicLink()) {
-				return {
-					code: 'archive-lock-create-failed',
-					message: 'Archive metadata path must be a real directory, not a file or link.',
-					ok: false,
-				};
-			}
-		} catch (err) {
-			return {
-				code: 'archive-lock-create-failed',
-				message: `Cannot inspect archive lock directory: ${getErrorMessage(err)}`,
-				ok: false,
-			};
-		}
 	}
 
 	let cleanupMetadataDirectory = metadataDirectoryCreated;
 	let reclaimed: ArchiveLockMetadata | null = null;
 	for (let attempt = 0; attempt < 4; attempt++) {
+		// Checked just before every create, so no lock is created through a .starsync that is a link
+		// at the time of the check.
+		const refused = lockContainmentFailure(resolvedTarget, ARCHIVE_LOCK_FILENAME);
+		if (refused) return refused;
 		try {
 			const created = createLockFile(lockPath, command, runtime);
 			return {

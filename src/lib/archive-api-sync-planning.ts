@@ -13,10 +13,10 @@ import { readArchiveConfig } from './archive-config.ts';
 import { inspectArchiveDate } from './archive-dates.ts';
 import { createCommandReport, createFinding } from './reporting.ts';
 import {
+	formatOriginForDiagnostic,
 	hasEmbeddedCredentials,
 	isArchiveHostUrl,
 	sanitizeMessage,
-	sanitizeUrl,
 } from './secret-safety.ts';
 
 const plannedDateFinding = async (
@@ -106,7 +106,7 @@ export const partitionValidRepositories = (
 				createFinding(
 					'error',
 					'invalid-origin',
-					`Repository origin does not match the archive host: ${sanitizeUrl(repository.clone_url)}`,
+					`Repository origin does not match the archive host: ${formatOriginForDiagnostic(repository.clone_url)}`,
 				),
 			],
 			lifecycle: checkoutExists(targetPath, repository.folderName) ? 'active' : null,

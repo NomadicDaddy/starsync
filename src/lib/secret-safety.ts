@@ -40,6 +40,58 @@ export const hasEmbeddedCredentials = (url: string): boolean => {
 export const sanitizeUrl = (url: string): string =>
 	url.replace(EMBEDDED_USERPASS_RE, '$1').replace(EMBEDDED_TOKEN_RE, '$1');
 
+/** Printed in place of an origin, or a part of one, that can't be shown safely. */
+export const UNREADABLE_ORIGIN = '[unreadable origin]';
+
+// The parts an origin may show: a host name (with a port for URL forms) and a path made of the
+// characters owner and repository names use. Anything else, percent-escapes included, isn't shown.
+const SAFE_HOST_RE = /^[a-z\d](?:[a-z\d.-]*[a-z\d])?(?::\d+)?$/i;
+const SAFE_URL_PATH_RE = /^(?:\/[\w.~-]+)*\/?$/;
+const SAFE_SCP_PATH_RE = /^[\w.~-]+(?:\/[\w.~-]+)*\/?$/;
+// The SCP-like SSH form, user@host:path, with the user required: without it a Windows
+// drive-relative path (C:Users/me/repo.git) would read as a one-letter host and print its path.
+// The user is shown only when it's the conventional git.
+const SCP_ORIGIN_RE = /^([^@/\s]+)@([^:/\s]+):(?!\/\/)(.*)$/;
+
+const shownUser = (user: string): string => (user === 'git' ? 'git@' : '');
+
+/** An HTTP, HTTPS or ssh:// origin's safe parts, or null. */
+const formatUrlOrigin = (origin: string): null | string => {
+	let parsed: URL;
+	try {
+		parsed = new URL(origin);
+	} catch {
+		return null;
+	}
+	if (!SAFE_HOST_RE.test(parsed.host) || !SAFE_URL_PATH_RE.test(parsed.pathname)) return null;
+	const user = parsed.protocol === 'ssh:' ? shownUser(parsed.username) : '';
+	return `${parsed.protocol}//${user}${parsed.host}${parsed.pathname}`;
+};
+
+/** A user@host:path origin's safe parts, with any query or fragment dropped, or null. */
+const formatScpOrigin = (origin: string): null | string => {
+	const [base = ''] = origin.split(/[?#]/, 1);
+	const [, user = '', host = '', path = ''] = SCP_ORIGIN_RE.exec(base) ?? [];
+	if (!SAFE_HOST_RE.test(host) || !SAFE_SCP_PATH_RE.test(path)) return null;
+	return `${shownUser(user)}${host}:${path}`;
+};
+
+/**
+ * An origin as a finding may print it, built only from parts that can be shown safely. HTTP,
+ * HTTPS and ssh:// origins keep their scheme, host and path; git@host:path keeps its host and
+ * path. Userinfo (other than SSH's conventional git user), query values and fragments are never
+ * printed, since a credential can sit in any of them under any name. An origin whose host or path
+ * can't be established from safe characters, or that is none of these forms, prints
+ * UNREADABLE_ORIGIN. For printing only; repository identity is parsed from the origin itself.
+ *
+ *   https://user:token@github.com/owner/repo.git?access_token=x#y → https://github.com/owner/repo.git
+ *   alice:secret@github.com:owner/repo.git?state=x                 → github.com:owner/repo.git
+ *   git@github.com:owner/repo.git                                  → unchanged
+ */
+export const formatOriginForDiagnostic = (origin: string): string =>
+	(/^(?:https?|ssh):\/\//i.test(origin) ? formatUrlOrigin(origin) : formatScpOrigin(origin)) ??
+	UNREADABLE_ORIGIN;
+
 // ── Secret redaction ────────────────────────────────────────────────────────
 
 /** GitHub classic PAT prefixes: ghp_ (personal), gho_ (OAuth), ghs_ (server), ghu_ (user). */

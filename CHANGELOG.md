@@ -4,6 +4,21 @@ All notable changes to this project will be documented in this file. Format foll
 
 ## [Unreleased]
 
+### Fixed
+
+- The README now matches how StarSync handles backups and credentials. A damaged-checkout backup is
+  deleted only once its replacement record shows the replacement was published, which has been
+  true since 2.5.7; the README still said recovery always removed it. It also documents
+  `verifyArchive`'s `minFreeSpace` option, the Bun `.env` file alongside Node's need for an
+  environment variable, what happens when a failed recovery can't move the original back, and the
+  live smoke's supported GitHub workflow. No behaviour changes.
+- The README now describes the checkout boundary and the lock's containment check, which it never
+  mentioned, including what 2.5.13 and 2.5.14 added. A checkout that is a link, resolves outside
+  the archive or, since 2.5.14, borrows Git objects from another store is blocked with
+  `checkout-outside-archive`. Since 2.5.13, every lock step stops with
+  `archive-lock-not-contained` when `.starsync` isn't a real directory in the archive, or when a
+  lock entry exists that isn't a regular file. No behaviour changes.
+
 ### Security
 
 - The repository now ignores every dotenv file Bun loads, including the `.env.development`,
@@ -15,6 +30,125 @@ All notable changes to this project will be documented in this file. Format foll
   matches the private pattern file now prints a warning instead of refusing the commit (smokestack
   1.0.6). Secret formats, private keys and home-directory paths still refuse. This affects
   contributors to this repository only, not installed copies of StarSync.
+- The commit-time leak guard is updated to smokestack 1.0.8. Its self-test now fails when one of
+  its check workers leaves no output, or its failure count is missing, empty or unreadable, where
+  it used to stop without saying why.
+  This affects contributors to this repository only, not installed copies of StarSync.
+- The maintainer live smoke check (`bun run smoke:live`) now redacts credentials from everything
+  it prints, the same way the `starsync` command does. A token inside a target path, or in a
+  provider error, used to appear in its usage messages, its final error line and its JSON
+  report. This affects contributors to this repository only, not installed copies of StarSync.
+- The lint toolchain no longer installs minimatch 10.2.6, which is affected by a denial-of-service
+  advisory (GHSA-g3hv-75wg-m249). typescript-eslint moves to 8.73.0, the version Spernakit uses,
+  and every `@typescript-eslint` package now resolves to that one version, with minimatch 11.0.8.
+  `bun audit` reports no advisories. This affects contributors to this repository only, not
+  installed copies of StarSync.
+- The full gate (`bun run smoke:qc`, which `prepublishOnly` runs) now includes `check-deps`, an
+  advisory scan with `bun audit` over every locked package, development ones included. It fails on
+  any advisory, or when the scan can't reach the registry. This affects contributors to this
+  repository only, not installed copies of StarSync.
+
+## [2.5.14] - 2026-11-27
+
+### Security
+
+- `starsync verify` no longer reports a checkout as intact when it borrows its history from
+  another Git object store. A checkout made with `git clone --shared`, or with a hand-written
+  `objects/info/alternates` file, used to pass the integrity check, because Git checks every store
+  that file names. Its history wasn't held in the archive, and moving the archive or losing the
+  other store would leave it unreadable. StarSync now blocks such a checkout before any Git command
+  runs in it, with a reason naming the borrowed object store. It does the same when the checkout's
+  `.git/objects` isn't a real directory, or when anything inside it (such as the `pack` folder or
+  a loose-object folder) is a link, which would also borrow another store's objects. That applies
+  to `sync`, `rename` and `verify` alike, and a forced repair never replaces it. Ordinary
+  self-contained checkouts are unchanged.
+
+### Known limitations
+
+The product issues listed as limitations under 2.5.2, 2.5.5 and 2.5.8 are fixed: Git filter
+commands in 2.5.9, the quoted `config.json` text in 2.5.10, origin query values in 2.5.11, the
+GitHub client's request ID in 2.5.12, `unlock` following a linked `.starsync` folder in 2.5.13,
+and checkouts that borrow Git objects in 2.5.14. The contributor-only issues listed under 2.5.2
+(the live smoke's output, the missing dependency-advisory step and minimatch 10.2.6) are fixed
+since, under Unreleased. The release checks remain:
+
+- The project audits weren't run again for this release. Of the 26 that apply to StarSync, 25
+  last ran on earlier code and one, the watermark audit, has never run. The security and
+  secret-handling audits ran on 2026-11-26, and 2.5.9 to 2.5.14 fix what they found. The other 23
+  last ran before 2.5.0.
+- As in 2.5.2, the project's priority history can't be compared with the last release's, because
+  it isn't kept in Git.
+- Every review finding since 2.5.8 is traced to its follow-up. Some from before 2.5.8, from the
+  first 60 commits after 2.4.1, still aren't, as 2.5.2 said.
+
+## [2.5.13] - 2026-11-27
+
+### Security
+
+- `starsync unlock` no longer follows a linked `.starsync` directory into another archive. If an
+  archive's `.starsync` was a symbolic link or, on Windows, a junction to another archive's
+  metadata, unlock could remove that other archive's operation lock. Creating, reading and
+  removing the lock now first check that `.starsync` is a real directory inside the selected
+  archive and that the lock, when one exists, is a regular file. If not, the command stops with
+  `archive-lock-not-contained`, even `unlock --force`, and creates, reads or removes nothing in
+  the other archive. The check runs just before each step; it can't stop a `.starsync` that
+  another process swaps for a link in the moment between the check and that step. Unlocking an
+  ordinary archive works as before, including `--force` for a damaged lock file.
+
+## [2.5.12] - 2026-11-27
+
+### Security
+
+- A rejected GitHub API request no longer writes anything to the terminal outside StarSync's
+  own report. The GitHub client library printed its own log line on errors, including the
+  request ID GitHub returned, straight to standard error. Its logging is now switched off. The
+  failure still appears in the report as before, with the same codes and exit status.
+
+## [2.5.11] - 2026-11-27
+
+### Security
+
+- A finding that names a repository origin now prints only its scheme, host and path. Query
+  values and the fragment are left out, as embedded credentials already were, since a token can
+  sit in a query parameter under any name. Before, an origin such as
+  `https://github.com/owner/repo.git?access_token=…` was printed whole in `verify` and `sync`
+  reports and in their JSON. An HTTPS origin that can't be parsed is shown as
+  `[unreadable origin]`. Finding codes and exit codes are unchanged.
+
+## [2.5.10] - 2026-11-26
+
+### Security
+
+- An archive whose `.starsync/config.json` isn't valid JSON is still reported as invalid, but the
+  report no longer quotes the file. The JSON parser's own message could repeat text from it, such
+  as a token pasted into the wrong place, in `verify`, `dates` and both verify output modes. The
+  finding now says the file isn't valid JSON and to restore it or fix its syntax. Finding codes,
+  exit codes and the checks on the config's format and owner are unchanged.
+
+## [2.5.9] - 2026-11-26
+
+### Security
+
+- StarSync no longer runs Git in a checkout whose own Git config sets a command Git would act on
+  during sync, verify or rename preview. Such settings include a filter driver (`filter.<driver>`
+  `clean`, `smudge` or `process`), `core.attributesFile`, `core.sshCommand`, a credential helper,
+  `core.askPass`, a `url.<base>.insteadOf` rewrite, `remote.origin.uploadpack` and a `protocol`
+  policy.
+    - The check covers the checkout's `.git/config`, the files it brings in through `include.path`
+      or a matching `includeIf`, and its worktree config.
+    - Such a checkout is reported as blocked, with the code `checkout-config-runs-commands` and a
+      reason naming the kind of setting but not its value. Nothing more runs there, and
+      `verify --force` leaves it for you.
+    - This closes the 2.5.5 limitation where sync could run a filter command a managed checkout
+      configured.
+    - The same settings in your user or system Git config keep working as before, Git LFS included.
+    - Sync checks again before each step that could run such a command, so a setting that only
+      takes effect after the branch switch, such as a branch-conditioned include, stops the merge.
+- StarSync's Git commands no longer go into a checkout's submodules. A populated submodule has its
+  own Git config, which ran commands when fetch went into it, when a checkout set
+  `submodule.recurse`, and when status read its files. Status still reports a submodule whose
+  recorded commit changed, but no longer counts changes inside a submodule's own files as local
+  work. StarSync never updates a submodule's files.
 
 ## [2.5.8] - 2026-11-26
 

@@ -13,7 +13,7 @@ import {
 } from './checkout-identity.ts';
 import { publishReplacement } from './checkout-replacement.ts';
 import { sameFilesystemEntry } from './filesystem-identity.ts';
-import { isTransientGitError, runGit } from './git-exec.ts';
+import { isTransientGitError, runGit, STATUS_IGNORES_SUBMODULE_FILES } from './git-exec.ts';
 import {
 	DAMAGED_CHECKOUT_PREFIX,
 	isOwnedStagingCheckoutName,
@@ -21,10 +21,10 @@ import {
 } from './owned-checkout-artifacts.ts';
 import {
 	extractHost,
+	formatOriginForDiagnostic,
 	hasEmbeddedCredentials,
 	isArchiveHostUrl,
 	sanitizeMessage,
-	sanitizeUrl,
 } from './secret-safety.ts';
 
 export interface StagedCheckoutRepository {
@@ -88,7 +88,7 @@ const assertRepositoryRequest = (
 		!isArchiveHostUrl(repository.cloneUrl, readArchiveConfig(targetBase).host ?? 'github.com')
 	) {
 		throw new Error(
-			`Repository origin does not match archive host: ${sanitizeUrl(repository.cloneUrl)}`,
+			`Repository origin does not match archive host: ${formatOriginForDiagnostic(repository.cloneUrl)}`,
 		);
 	}
 };
@@ -166,11 +166,13 @@ const validateStagedCheckout = async (
 		normalizeRepositoryUrl(origin) !== normalizeRepositoryUrl(repository.cloneUrl)
 	) {
 		throw new Error(
-			`Staged checkout origin does not match the requested repository: ${sanitizeUrl(origin)}`,
+			`Staged checkout origin does not match the requested repository: ${formatOriginForDiagnostic(origin)}`,
 		);
 	}
 	await runGit(['fsck', '--full'], { cwd: stagingPath });
-	const status = await runGit(['status', '--porcelain'], { cwd: stagingPath });
+	const status = await runGit(['status', '--porcelain', STATUS_IGNORES_SUBMODULE_FILES], {
+		cwd: stagingPath,
+	});
 	if (status) throw new Error('Staged checkout contains local changes after cloning.');
 	await writeCheckoutIdentity(stagingPath, {
 		repositoryId: repository.repositoryId,

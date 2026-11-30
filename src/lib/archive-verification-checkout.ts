@@ -1,21 +1,23 @@
 import type { ArchiveHost } from './archive-host.ts';
-import type { ArchiveEntry } from './archive-inspection.ts';
 import type { CheckoutReport, Finding } from './reporting.ts';
 
+import { type ArchiveEntry, entryGitRefusal } from './archive-inspection.ts';
 import {
 	canonicalCheckoutName,
+	proposedCheckoutName,
 	REPOSITORY_ID_KEY,
 	REPOSITORY_SLUG_KEY,
+	shownFromOriginSlug,
 } from './checkout-identity.ts';
 import { readStatusPaths, runGit } from './git-exec.ts';
 import { createFinding } from './reporting.ts';
 import { parseGitHubRepositorySlug } from './repository-resolution.ts';
 import {
 	CREDENTIAL_GUIDANCE,
+	formatOriginForDiagnostic,
 	hasEmbeddedCredentials,
 	isArchiveHostUrl,
 	sanitizeMessage,
-	sanitizeUrl,
 } from './secret-safety.ts';
 import { areAllPathsUnrepresentable } from './windows-checkout.ts';
 
@@ -119,7 +121,7 @@ const verifyOrigin = (entry: ArchiveEntry, state: VerificationState, host: Archi
 		addBlockedFinding(
 			state,
 			'credential-bearing-origin',
-			`Remote origin contains embedded credentials: ${sanitizeUrl(entry.origin)}. ${CREDENTIAL_GUIDANCE}`,
+			`Remote origin contains embedded credentials: ${formatOriginForDiagnostic(entry.origin)}. ${CREDENTIAL_GUIDANCE}`,
 		);
 		return;
 	}
@@ -127,7 +129,7 @@ const verifyOrigin = (entry: ArchiveEntry, state: VerificationState, host: Archi
 		addBlockedFinding(
 			state,
 			'invalid-origin',
-			`Remote origin does not match archive host ${host}: ${sanitizeUrl(entry.origin)}`,
+			`Remote origin does not match archive host ${host}: ${formatOriginForDiagnostic(entry.origin)}`,
 		);
 		return;
 	}
@@ -136,7 +138,7 @@ const verifyOrigin = (entry: ArchiveEntry, state: VerificationState, host: Archi
 		addBlockedFinding(
 			state,
 			'invalid-origin',
-			`Cannot parse a repository slug from ${sanitizeUrl(entry.origin)}`,
+			`Cannot parse a repository slug from ${formatOriginForDiagnostic(entry.origin)}`,
 		);
 	}
 };
@@ -209,7 +211,7 @@ const recordIdentity = (rawId: string, rawSlug: string, state: VerificationState
 		addBlockedFinding(
 			state,
 			'identity-origin-mismatch',
-			`Identity slug ${rawSlug} does not match origin ${originSlug.owner}/${originSlug.repository}.`,
+			`Identity slug ${rawSlug} does not match origin ${shownFromOriginSlug(originSlug)}.`,
 		);
 	}
 };
@@ -233,20 +235,14 @@ const verifyIdentity = async (entry: ArchiveEntry, state: VerificationState): Pr
 };
 
 const getPendingRename = (entry: ArchiveEntry, state: VerificationState): boolean => {
-	const source = state.repositorySlug ?? state.originSlug;
-	const proposedName =
-		typeof source === 'string'
-			? canonicalCheckoutName(source)
-			: source
-				? `${source.repository}--${source.owner}`
-				: null;
-	const pendingRename = proposedName !== null && proposedName !== entry.name;
+	const proposed = proposedCheckoutName(state.repositorySlug ?? state.originSlug);
+	const pendingRename = proposed !== null && proposed.name !== entry.name;
 	if (pendingRename) {
 		state.findings.push(
 			createFinding(
 				'warning',
 				'pending-rename',
-				`Checkout folder should be named ${proposedName}.`,
+				`Checkout folder should be named ${proposed.shown}.`,
 			),
 		);
 	}
@@ -257,9 +253,10 @@ export const verifyCheckout = async (
 	entry: ArchiveEntry,
 	host: ArchiveHost = 'github.com',
 ): Promise<VerifiedCheckout> => {
-	if (entry.boundaryError !== null) {
-		return failEntry(entry, 'checkout-outside-archive', entry.boundaryError);
-	}
+	// A command the checkout's own config sets would run under this verification's status read, so
+	// it fails like a boundary breach: nothing more runs, and forced repair leaves it for a person.
+	const refusal = entryGitRefusal(entry);
+	if (refusal !== null) return failEntry(entry, refusal.code, refusal.message);
 	if (!entry.isGitCheckout) {
 		return failEntry(entry, 'unrelated-archive-entry', 'Archive entry is not a Git checkout.');
 	}

@@ -1,21 +1,17 @@
-import fs from 'node:fs';
-import path from 'node:path';
-
 import type { ArchiveConfig } from './archive-config.ts';
 import type { ArchiveInspection } from './archive-inspection.ts';
 import type { VerifiedCheckout } from './archive-verification-checkout.ts';
 import type { ArchiveVerificationResult } from './archive-verification.ts';
 import type { CheckoutReport, Finding } from './reporting.ts';
 
-import { parseArchiveConfig } from './archive-config.ts';
+import { parseArchiveConfig, readArchiveConfigJson } from './archive-config.ts';
 import { createFinding } from './reporting.ts';
 import { sanitizeMessage } from './secret-safety.ts';
 
 const parseArchiveOwner = (targetPath: string): ArchiveConfig | Finding => {
-	const configPath = path.join(targetPath, '.starsync', 'config.json');
 	let parsed: unknown;
 	try {
-		parsed = JSON.parse(fs.readFileSync(configPath, 'utf-8')) as unknown;
+		parsed = readArchiveConfigJson(targetPath);
 	} catch (err) {
 		return createFinding(
 			'error',

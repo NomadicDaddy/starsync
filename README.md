@@ -82,6 +82,11 @@ Supply the selected token through the current process environment or a credentia
 GITHUB_TOKEN=ghp_your_token_here npx starsync sync D:/archives/stars
 ```
 
+When StarSync runs under Bun, for example `bunx --bun starsync` or `bun run start` in a checkout,
+Bun also loads a `.env` file from the working directory, so a `GITHUB_TOKEN=` or `CODEBERG_TOKEN=`
+line there is enough. Keep that file out of version control. `npx starsync` runs under Node, which
+doesn't load `.env` automatically, so there the token must be in the shell or process environment.
+
 Set `TARGET_PATH_GITHUB` and `TARGET_PATH_CODEBERG` to keep separate default archive paths:
 
 ```dotenv
@@ -129,6 +134,15 @@ Each managed checkout must store both of these local Git configuration values:
 
 Missing, incomplete, invalid, or duplicated identity is a current-format error. There is no
 identity backfill path.
+
+A managed checkout must also be a real directory inside the archive that holds its own Git data.
+StarSync reports an entry as blocked with `checkout-outside-archive` when it is a link or junction,
+resolves outside the archive root, or has a `.git` file or link or a `commondir` redirect. The same
+applies when it may borrow Git objects from another store: a `git clone --shared` checkout or any
+other `objects/info/alternates` file, a `.git/objects` or `.git/objects/info` that is a file or
+link, or a link among the entries of `.git/objects` or one level inside them (such as `pack` or a
+loose-object folder). Its history would not be held in the archive. Sync, `verify` and `rename`
+run no Git command in such a checkout, and `verify --force` never replaces it.
 
 Use `init` on an existing empty directory. It authenticates the selected host account and writes the
 format-2 host and owner binding. Operations that authenticate compare the stable account ID, so a login
@@ -187,12 +201,25 @@ blocked. Moved upstream tags retain their archived target and produce a warning.
 Git LFS object breaks a clone or refresh, StarSync retries once with `GIT_LFS_SKIP_SMUDGE=1` and
 keeps the pointer file without persisting that setting.
 
+StarSync won't run Git in a checkout whose own config sets a command Git would act on. That
+covers `.git/config`, anything it includes, and the worktree config. The settings are a filter
+driver's `clean`, `smudge` or `process`, `core.attributesFile`, `core.sshCommand`, a credential
+helper, `core.askPass`, a `url.<base>.insteadOf` rewrite, `remote.origin.uploadpack` and a
+`protocol` policy. Sync, `verify` and `rename` report such a checkout as blocked with
+`checkout-config-runs-commands`, and `verify --force` doesn't replace it. Set those in your user
+Git config instead, where they keep working, Git LFS included. Refresh checks again before each
+step that could run one, so a setting that takes effect after its branch switch stops the merge.
+StarSync's Git commands never go into submodules: fetch, switch and merge don't recurse, and
+status reports a submodule whose recorded commit changed but doesn't read the submodule's files.
+
 On platforms that cannot represent a repository path, StarSync preserves the path in Git history
 and the index while excluding its working-tree copy through sparse checkout. Such paths do not
 count as local work; genuine staged, unstaged, untracked, or conflicted changes still block.
 
-`sync` takes the archive lock, removes abandoned StarSync-owned staging and damaged-backup
-directories, and then measures the free space on the filesystem holding the target. Below the
+`sync` takes the archive lock and removes abandoned StarSync-owned staging directories. It also
+removes a damaged-checkout backup, but only when that backup's replacement record shows the
+replacement was published; any other backup may be the only copy, so it stays and is reported.
+Then `sync` measures the free space on the filesystem holding the target. Below the
 minimum it refuses before querying stars or processing any repository. The default minimum is 1GB.
 `--min-free-space=SIZE` sets another one, as a byte count or with a `B`, `KB`, `MB`, `GB`, or `TB`
 suffix, each a binary multiple (`KiB`, `MiB`, `GiB`, `TiB` are accepted as the same multiples);
@@ -217,8 +244,13 @@ binding. It requires neither a token nor network access.
 or missing identity metadata is resolved and freshly cloned into a staging directory. A checkout
 without identity can be resolved only when its folder already has the canonical
 `repository--owner` name. The replacement must pass origin, object, owner, cleanliness, and
-identity validation before publication. Failed recovery leaves the original checkout in place;
-successful recovery permanently removes it. The same mode removes abandoned
+identity validation before publication. Before the original checkout is moved aside to a
+`.starsync-damaged-<uuid>` backup, StarSync writes a replacement record in
+`.starsync/replacements/`, and marks it published once the fresh checkout is in place. If
+publication fails, StarSync moves the original back to its folder. If that move fails too, the
+original stays at its backup name, the error names that name, and the record stays pending. The
+backup is deleted only when its record shows publication; after an interruption or a failed
+rollback it stays and is reported, because it may be the only copy. The same mode removes abandoned
 `.starsync-checkout-*` staging directories while holding the archive lock.
 
 Because forced recovery clones, it takes the same startup reserve as `sync`: after that cleanup and
@@ -257,6 +289,13 @@ read-only describes preservation of checkout content, not an absence of filesyst
 StarSync reclaims a same-host lock only after confirming its process is dead. Remote or uncertain
 ownership requires `unlock --force`, which still refuses to remove a lock owned by a confirmed live
 local process.
+
+The lock must stay inside the selected archive. Just before each step that creates, reads or
+removes it, StarSync checks that `.starsync` is a real directory directly in the archive, not a
+file, link or junction, and that the lock, when one exists, is a regular file and not a link. If
+either is wrong, the command stops with `archive-lock-not-contained` and touches no lock,
+`unlock --force` included. If `.starsync` can't be inspected, it stops with
+`archive-lock-read-failed` instead.
 
 ## Reporting and exit codes
 
@@ -301,6 +340,11 @@ const renames = await renameArchive({
 Supported operations are `initArchive`, `syncArchive`, `verifyArchive`, `renameArchive`,
 `normalizeArchiveDates`, and `unlockArchive`.
 
+`syncArchive` and `verifyArchive` take the free-space reserve as `minFreeSpace`, in bytes. It
+defaults to 1 GiB (1,073,741,824 bytes, the CLI's `1GB`), `0` turns it off, and a negative or
+fractional value returns an `invalid-min-free-space` usage report. `verifyArchive` applies it only
+when repair is requested and never measures on the read-only path.
+
 `initArchive` accepts `host: 'codeberg.org'` (default `'github.com'`). Pass the corresponding token
 explicitly to each authenticated operation; the API never selects tokens from the environment.
 
@@ -315,8 +359,11 @@ A release candidate requires all of the following:
 3. The offline copied-format-2 journey runs rename, verification, synchronization, and Archive
    Date normalization. The opt-in live smoke runs only against a caller-created temporary copy.
 
-The live smoke requires `STARSYNC_LIVE_SMOKE=1`, `GITHUB_TOKEN`, and an explicit temporary target.
-It rejects the configured `TARGET_PATH`.
+The live smoke requires `STARSYNC_LIVE_SMOKE=1`, `GITHUB_TOKEN`, and an explicit target below the
+system temporary directory. Its supported workflow is a temporary copy of a GitHub archive: it reads
+only `GITHUB_TOKEN`, while the operations it runs take the host from the copied archive's metadata,
+and it doesn't reject other hosts itself. It refuses a target equal to the legacy `TARGET_PATH`; it
+doesn't check `TARGET_PATH_GITHUB` or `TARGET_PATH_CODEBERG`.
 
 ```sh
 bun run smoke:live -- <temporary-managed-archive>
@@ -331,10 +378,11 @@ bun run smoke:live -- <temporary-managed-archive>
 | `bun run build`              | Run `build:bundle`, then `build:types`                                                       |
 | `bun run build:bundle`       | Bundle `src/cli.ts` and `src/index.ts` into `dist/` for Node, deps external                  |
 | `bun run build:types`        | Emit declarations into `dist/types` through `tsconfig.types.json`                            |
-| `bun run smoke:qc`           | Run static, dead-code, leak, license, shared-core, and test gates                            |
+| `bun run smoke:qc`           | Run static, dead-code, leak, license, advisory, shared-core, and test gates                  |
 | `bun run smoke:qc:fast`      | Static gate only: source shape, types, lint, format. No tests                                |
 | `bun run smoke:live`         | Run the opt-in read-only smoke against an explicit archive copy                              |
 | `bun run check:max-lines`    | Enforce production file size and extracted-function shape limits                             |
+| `bun run check-deps`         | Advisory scan (`bun audit`) of every locked package, dev ones included, in `smoke:qc`        |
 | `bun run check:dead-code`    | Knip file and export reachability gate wired into `smoke:qc`                                 |
 | `bun run check:leak-guard`   | Self-test `scripts/smokestack/hooks/leak-guard.sh` against synthetic fixtures                |
 | `bun run check:licenses`     | Run both license checks: the shared core, then the attribution documents                     |
@@ -347,6 +395,12 @@ bun run smoke:live -- <temporary-managed-archive>
 | `bun run test`               | Run the unit suite                                                                           |
 | `bun run format`             | `prettier --write "src/**/*.ts" "scripts/**/*.ts" "test/**/*.ts" knip.json`                  |
 | `bun run format:check`       | The same files with `--check`                                                                |
+
+`check-deps` fails on any advisory of any severity, and also when the scan can't complete, for
+example when the registry can't be reached, so the full gate needs network access. Here the name
+means the advisory scan, not the exact-version check it names in Spernakit and aidd. An advisory
+that can't be fixed at once may be skipped only with `bun audit --ignore=<GHSA id>` in the script,
+together with a recorded decision for that advisory.
 
 `prepare` and `prepublishOnly` are lifecycle hooks rather than commands to run by hand. `prepare`
 runs the install guard, points `core.hooksPath` at `scripts/smokestack/hooks/`, seeds the leak-guard pattern file,

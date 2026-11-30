@@ -1,3 +1,4 @@
+import { CheckoutConfigRefusal } from './checkout-command-config.ts';
 import {
 	excludeUnrepresentablePaths,
 	isUnrepresentablePathFailure,
@@ -72,6 +73,8 @@ export const withGitRecovery = async <T>(
 		try {
 			return await run(recovery);
 		} catch (err) {
+			// A checkout whose own config would run a command is never retried another way.
+			if (err instanceof CheckoutConfigRefusal) throw err;
 			const next = await planRecovery(checkoutPath, recovery, err);
 			if (next === null) throw err;
 			recovery = next;

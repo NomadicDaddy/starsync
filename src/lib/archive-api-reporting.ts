@@ -100,7 +100,7 @@ const refreshFinding = (result: RefreshResult): Finding[] => {
 		case 'blocked':
 			return refreshIssue(
 				'error',
-				'checkout-blocked',
+				result.code ?? 'checkout-blocked',
 				withDefault(result.message, 'Local state would be overwritten.'),
 			);
 		case 'current':

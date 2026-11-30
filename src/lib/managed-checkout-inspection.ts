@@ -5,16 +5,21 @@ import type { ArchiveHost } from './archive-host.ts';
 import type { ManagedCheckout } from './managed-checkout-planning.ts';
 import type { CheckoutReport } from './reporting.ts';
 
+import {
+	CHECKOUT_CONFIG_RUNS_COMMANDS,
+	readCheckoutCommandConfigProblem,
+} from './checkout-command-config.ts';
 import { readCheckoutIdentity } from './checkout-identity.ts';
+import { isPlainDirectory, lstatIfPresent, objectStoreProblem } from './checkout-object-store.ts';
 import { sameFilesystemEntry } from './filesystem-identity.ts';
 import { runGit } from './git-exec.ts';
 import { blockedCheckoutReport } from './managed-checkout-classification.ts';
 import { parseGitHubRepositorySlug } from './repository-resolution.ts';
 import {
+	formatOriginForDiagnostic,
 	hasEmbeddedCredentials,
 	isArchiveHostUrl,
 	sanitizeMessage,
-	sanitizeUrl,
 } from './secret-safety.ts';
 
 export interface ManagedCheckoutInspection {
@@ -38,28 +43,27 @@ const emptyInspection = (): ManagedCheckoutInspection => ({ checkout: null, repo
  */
 const canonicalPath = (target: string): string => fs.realpathSync.native(target);
 
-const lstatIfPresent = (entryPath: string): fs.Stats | undefined =>
-	fs.lstatSync(entryPath, { throwIfNoEntry: false });
-
 const gitMetadataProblem = (checkoutPath: string): null | string => {
 	const gitEntry = lstatIfPresent(path.join(checkoutPath, '.git'));
 	if (gitEntry === undefined) return null;
-	if (gitEntry.isSymbolicLink() || !gitEntry.isDirectory()) {
+	if (!isPlainDirectory(gitEntry)) {
 		return 'Its .git entry is a file or link, which can point Git at metadata outside the checkout.';
 	}
 	if (lstatIfPresent(path.join(checkoutPath, '.git', 'commondir')) !== undefined) {
 		return 'Its Git metadata names a common directory, which can point Git outside the checkout.';
 	}
-	return null;
+	return objectStoreProblem(path.join(checkoutPath, '.git'));
 };
 
 /**
  * Why an archive entry can't be trusted to keep Git work inside the archive, or null when it is a
  * real directory directly under the canonical archive root whose Git metadata, if it has any, is
- * its own `.git` directory. A link or junction in its place, a `.git` file or link, and a
- * `commondir` redirect all count, because sync and rename would otherwise fetch, write identity
- * metadata or move files outside the selected archive. An entry that is neither a directory nor a
- * link is not a checkout, so it has no problem here.
+ * its own `.git` directory holding its own objects. A link or junction in its place, a `.git` file
+ * or link, a `commondir` redirect, and a link or alternates file in its object store all count,
+ * because sync and rename would otherwise fetch, write identity metadata or move files outside the
+ * selected archive, and verification would accept history the archive doesn't hold. An entry whose
+ * object store can't be inspected is unconfirmed, not clean. An entry that is neither a directory
+ * nor a link is not a checkout, so it has no problem here.
  */
 export const checkoutBoundaryProblem = (targetPath: string, name: string): null | string => {
 	const checkoutPath = path.join(targetPath, name);
@@ -177,7 +181,7 @@ const inspectGitCheckout = async (
 			report: blockedCheckoutReport(
 				name,
 				'identity-origin-mismatch',
-				`Managed checkout identity does not match origin ${sanitizeUrl(origin)}.`,
+				`Managed checkout identity does not match origin ${formatOriginForDiagnostic(origin)}.`,
 			),
 		};
 	}
@@ -198,6 +202,13 @@ export const inspectManagedCheckoutEntry = async (
 	}
 	const checkoutPath = path.join(targetPath, name);
 	if (!fs.existsSync(path.join(checkoutPath, '.git'))) return emptyInspection();
+	const configProblem = await readCheckoutCommandConfigProblem(checkoutPath);
+	if (configProblem !== null) {
+		return {
+			checkout: null,
+			report: blockedCheckoutReport(name, CHECKOUT_CONFIG_RUNS_COMMANDS, configProblem),
+		};
+	}
 	try {
 		return await inspectGitCheckout(checkoutPath, name, host);
 	} catch (err) {
