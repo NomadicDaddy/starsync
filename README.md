@@ -135,6 +135,14 @@ Each managed checkout must store both of these local Git configuration values:
 Missing, incomplete, invalid, or duplicated identity is a current-format error. There is no
 identity backfill path.
 
+A managed checkout must also be a real directory inside the archive that holds its own Git data.
+StarSync reports an entry as blocked with `checkout-outside-archive` when it is a link or junction,
+resolves outside the archive root, or has a `.git` file or link or a `commondir` redirect. The same
+applies when it borrows Git objects from another store: a `git clone --shared` checkout, an
+`objects/info/alternates` file, or a link anywhere inside `.git/objects`. Its history would not be
+held in the archive. Sync, `verify` and `rename` run no Git command in such a checkout, and
+`verify --force` never replaces it.
+
 Use `init` on an existing empty directory. It authenticates the selected host account and writes the
 format-2 host and owner binding. Operations that authenticate compare the stable account ID, so a login
 rename is accepted while a different account is rejected.
@@ -280,6 +288,11 @@ read-only describes preservation of checkout content, not an absence of filesyst
 StarSync reclaims a same-host lock only after confirming its process is dead. Remote or uncertain
 ownership requires `unlock --force`, which still refuses to remove a lock owned by a confirmed live
 local process.
+
+The lock must stay inside the selected archive. Just before each step that creates, reads or
+removes it, StarSync checks that `.starsync` is a real directory directly in the archive, not a
+file, link or junction, and that the lock is a regular file. If not, the command stops with
+`archive-lock-not-contained` and touches no lock, `unlock --force` included.
 
 ## Reporting and exit codes
 

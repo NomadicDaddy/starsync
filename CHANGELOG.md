@@ -12,6 +12,12 @@ All notable changes to this project will be documented in this file. Format foll
   `verifyArchive`'s `minFreeSpace` option, the Bun `.env` file alongside Node's need for an
   environment variable, what happens when a failed recovery can't move the original back, and the
   live smoke's supported GitHub workflow. No behaviour changes.
+- The README now describes the checkout boundary and the lock's containment check, which it never
+  mentioned, including what 2.5.13 and 2.5.14 added. A checkout that is a link, resolves outside
+  the archive or, since 2.5.14, borrows Git objects from another store is blocked with
+  `checkout-outside-archive`. Since 2.5.13, every lock step stops with
+  `archive-lock-not-contained` when `.starsync` isn't a real directory in the archive or the lock
+  isn't a regular file. No behaviour changes.
 
 ### Security
 
